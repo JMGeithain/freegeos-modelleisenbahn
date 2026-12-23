@@ -711,12 +711,39 @@ ToPoints(FPt *f, Point *p, word n, Boolean back)
     }
 }
 
+/***********************************************************************
+ *              DrawBar
+ ***********************************************************************
+ * ZWECK:       Gerader Balken als gefuellte Flaeche, darauf eine
+ *              Haarlinie, damit er auch verkleinert sichtbar bleibt.
+ * PARAMETER:   c     Mitte in U
+ *              v     von der Mitte zum Ende, in U
+ *              q     von der Mitte zur Laengskante, in U
+ * HINWEIS:     GrSetLineWidth() hilft hier nicht: GEOS verkleinert die
+ *              Strichstaerke nicht mit GrApplyScale(), aus 1 mm am Modell
+ *              wuerden 10 Punkt auf dem Papier. Darum werden alle breiten
+ *              Striche als Flaeche gezeichnet; Linien haben die Breite 0.
+ ***********************************************************************/
+static void _near
+DrawBar(GStateHandle gs, FPt *c, FPt *v, FPt *q)
+{
+    Point p[4];
+
+    p[0].P_x = DU(c->x - v->x - q->x);  p[0].P_y = DU(c->y - v->y - q->y);
+    p[1].P_x = DU(c->x + v->x - q->x);  p[1].P_y = DU(c->y + v->y - q->y);
+    p[2].P_x = DU(c->x + v->x + q->x);  p[2].P_y = DU(c->y + v->y + q->y);
+    p[3].P_x = DU(c->x - v->x + q->x);  p[3].P_y = DU(c->y - v->y + q->y);
+    GrFillPolygon(gs, ODD_EVEN, p, 4);
+    GrDrawLine(gs, DU(c->x - v->x), DU(c->y - v->y), DU(c->x + v->x), DU(c->y + v->y));
+}
+
 static void
 DrawTrack(GStateHandle gs, Track *tr, char *art, word size)
 {
-    FPt   f[MAXPT], c, u;
+    FPt   f[MAXPT], c, u, q;
     Point p[2 * MAXPT];
     sdword half = gauges[tr->gauge].width / 2, bed = half * 7 / 4;
+    sdword rail = half / 17, off;               /* halbe Breite einer Schiene */
     byte  col = gauges[tr->gauge].color;
     word  i, k, n;
     WWFixedAsDWord ang;
@@ -740,13 +767,20 @@ DrawTrack(GStateHandle gs, Track *tr, char *art, word size)
         ToPoints(f, p + n, n, TRUE);
         GrFillPolygon(gs, ODD_EVEN, p, 2 * n);
     }
-    /* Schienen */
+    /* Schienen: schmale Flaeche, dazu eine Haarlinie in ihrer Mitte */
+    GrSetAreaColor(gs, CF_RGB, 0, 0, 0);
     GrSetLineColor(gs, CF_RGB, 0, 0, 0);
-    GrSetLineWidth(gs, MakeWWFixed(half / 85 + 1));
+    GrSetLineWidth(gs, 0);
     for (i = 0; i < tr->np; i++) {
         for (k = 0; k < 2; k++) {
-            n = PathPoints(&tr->path[i], k ? half : -half, f, FALSE);
+            off = k ? half : -half;
+            n = PathPoints(&tr->path[i], off - rail, f, FALSE);
             if (n < 2) continue;
+            ToPoints(f, p, n, FALSE);
+            PathPoints(&tr->path[i], off + rail, f, FALSE);
+            ToPoints(f, p + n, n, TRUE);
+            GrFillPolygon(gs, ODD_EVEN, p, 2 * n);
+            PathPoints(&tr->path[i], off, f, FALSE);
             ToPoints(f, p, n, FALSE);
             GrDrawPolyline(gs, p, n);
         }
@@ -757,11 +791,11 @@ DrawTrack(GStateHandle gs, Track *tr, char *art, word size)
         c.x = tr->path[0].s.x + (sdword) GrMulWWFixed(tr->path[0].l, tr->path[0].d.x) / 2;
         u.x = GrMulWWFixed(2 * bed, tr->path[0].d.x);
         u.y = GrMulWWFixed(2 * bed, tr->path[0].d.y);
-        GrSetLineWidth(gs, MakeWWFixed(half / 25 + 1));
-        GrDrawLine(gs, DU(c.x - u.x), DU(c.y - u.y), DU(c.x + u.x), DU(c.y + u.y));
+        q.x = -(sdword) GrMulWWFixed(2 * rail, tr->path[0].d.y);
+        q.y = GrMulWWFixed(2 * rail, tr->path[0].d.x);
+        DrawBar(gs, &c, &u, &q);
     }
     /* Stossstriche quer ueber die Bettung */
-    GrSetLineWidth(gs, MakeWWFixed(half / 60 + 1));
     for (i = 0; i < tr->ne; i++) {
         c = tr->end[i].p;
         u.x = -(sdword) GrMulWWFixed(bed, tr->end[i].d.y);
@@ -772,9 +806,11 @@ DrawTrack(GStateHandle gs, Track *tr, char *art, word size)
         PathEnd(&tr->path[0], &c);
         u.x = -(sdword) GrMulWWFixed(bed, tr->path[0].e.y);
         u.y = GrMulWWFixed(bed, tr->path[0].e.x);
+        q.x = GrMulWWFixed(3 * rail, tr->path[0].e.x);
+        q.y = GrMulWWFixed(3 * rail, tr->path[0].e.y);
+        GrSetAreaColor(gs, CF_RGB, rgb[C_ROOF][0], rgb[C_ROOF][1], rgb[C_ROOF][2]);
         GrSetLineColor(gs, CF_RGB, rgb[C_ROOF][0], rgb[C_ROOF][1], rgb[C_ROOF][2]);
-        GrSetLineWidth(gs, MakeWWFixed(half / 18 + 1));
-        GrDrawLine(gs, DU(c.x - u.x), DU(c.y - u.y), DU(c.x + u.x), DU(c.y + u.y));
+        DrawBar(gs, &c, &u, &q);
     }
     if (!art) return;
 

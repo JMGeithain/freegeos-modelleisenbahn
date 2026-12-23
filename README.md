@@ -4,15 +4,16 @@ Gleispläne für die Modelleisenbahn entwerfen – unter FreeGEOS (PC/GEOS 2.x u
 neuer). Modelleisenbahn enthält die Werkzeuge, Menüs und Leisten von GeoDraw und
 dazu das Menü und die Leiste **Anlage**.
 
-![Ovale mit Ausweichgleis](bilder/ovale.png)
+![Modelleisenbahn in FreeGEOS](bilder/bildschirm.png)
 
-[Gleisstücke](bilder/gleise.png) · [Gebäude und Landschaft](bilder/gebaeude.png) ·
-[Symbole](icon/vorschau.png) – die Bilder sind aus den Tabellen des Programms
-berechnet, keine Bildschirmfotos.
+[Ovale](bilder/ovale.png) · [Gleisstücke](bilder/gleise.png) · [Gebäude und Landschaft](bilder/gebaeude.png) ·
+[Symbole](icon/vorschau.png) – diese Bilder sind aus den Tabellen des Programms
+berechnet.
 
-> **Stand:** Version 1.0 ist übersetzt, die Gleisgeometrie ist nachgerechnet. Im
-> laufenden FreeGEOS ist sie noch nicht erprobt. Bitte zuerst mit der
-> Fehlerprüf-Version `MOBAHNEC.GEO` ausprobieren.
+> **Stand:** Version 1.0, erprobt in FreeGEOS 6.0 Beta 1 (Basebox): Ovale in H0 und N,
+> Gleise ansetzen, verschieben und drehen, Flexgleis, Platte, Gebäude, Maß, Stückliste,
+> Rückgängig, Speichern, Öffnen, Maßstabwechsel und Druck als PDF. Die anderen
+> Gleissysteme sind nachgerechnet, aber noch nicht im laufenden System gezeichnet.
 
 ## Installation
 

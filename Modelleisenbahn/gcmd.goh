@@ -490,6 +490,9 @@ Fill(FPt *p, FPt *q)
     haveLast = FALSE;
     Deselect();
     Refresh();
+    /* Zwischen den vielen Stuecken wurden Griffe schon ins Fenster gemalt.
+     * Ein Neuzeichnen, das sich hinten anstellt, raeumt die Reste weg. */
+    @send, forceQueue gBody::MSG_GB_INVALIDATE();
 }
 
 /***********************************************************************
