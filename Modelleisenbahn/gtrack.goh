@@ -1,0 +1,857 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Modelleisenbahn 1.0 fuer FreeGEOS
+ *  DATEI:     gtrack.goh  -  Gleise: Spurweiten, Gleissysteme, Geometrie
+ *
+ *  Drei Tabellen beschreiben alles:
+ *    gauges[]   Spurweiten (Abstand der Schienen, Massstab, Mindestradius)
+ *    p...[]     Gleisstuecke eines Systems: Laenge, Radius, Winkel
+ *    systems[]  Gleissysteme: Spurweite, Stuecke, Artikelnummern
+ *
+ *  NEUES GLEISSTUECK: Zeile hinten in p...[] und den Artikel an dieselbe
+ *  Stelle in den Text Art...[] schreiben.
+ *  NEUES SYSTEM: beides neu anlegen, Zeile hinten in systems[], Namen in
+ *  StrSystems und Eintraege in den drei Listen (gplan.goh).
+ *  ACHTUNG: nur hinten anhaengen. Gespeicherte Gleisplaene merken sich die
+ *  Nummern von System und Stueck.
+ *
+ *  EINHEITEN UND RICHTUNGEN
+ *    U = 1/100 Millimeter am Modell (188,3 mm = 18830 U).
+ *    Jedes Stueck beginnt im Punkt (0,0) und laeuft nach rechts, also in
+ *    Richtung (1,0). y zeigt nach unten, darum geht ein Bogen mit
+ *    positivem y nach rechts herum. Richtungen haben die Laenge 1 (16.16).
+ *
+ *  SPDX-License-Identifier: Apache-2.0
+ *  2026 (c) Johannes Moeller, Syhra
+ *
+ ***********************************************************************/
+
+/* ---- Spurweiten (nur hinten anhaengen) ---- */
+#define G_Z         0
+#define G_N         1
+#define G_TT        2
+#define G_H0        3
+#define G_H0E       4
+#define G_H0M       5
+#define G_S         6
+#define G_0         7
+#define G_1         8
+#define G_G         9
+
+typedef struct {
+    word width;                 /* Abstand der Schienen in U */
+    word scale10;               /* Massstab mal 10: 870 = 1:87 */
+    word minR;                  /* Vorschlag fuer den Mindestradius in mm */
+    byte color;                 /* Farbe der Bettung C_... */
+} GaugeDef;
+
+static const GaugeDef gauges[] = {
+    { 650,  2200, 145,  C_BED },        /* Z */
+    { 900,  1600, 192,  C_BED },        /* N */
+    { 1200, 1200, 310,  C_BED },        /* TT */
+    { 1650, 870,  358,  C_BED },        /* H0 */
+    { 900,  870,  261,  C_NARROW },     /* H0e */
+    { 1200, 870,  300,  C_NARROW },     /* H0m */
+    { 2250, 640,  550,  C_BED },        /* S */
+    { 3200, 450,  914,  C_BED },        /* 0 */
+    { 4500, 320,  600,  C_BED },        /* 1 */
+    { 4500, 225,  600,  C_NARROW }      /* G */
+};
+
+/* ---- Arten von Gleisstuecken ---- */
+#define K_STR       0           /* Gerade: l */
+#define K_CUR       1           /* Bogen: r, a */
+#define K_WL        2           /* Weiche links: l; Abzweig r, a, o, t */
+#define K_WR        3           /* Weiche rechts */
+#define K_BL        4           /* Bogenweiche links: r, a; aussen o */
+#define K_BR        5           /* Bogenweiche rechts */
+#define K_W3        6           /* Dreiwegweiche: l; Abzweige r, a, o, t */
+#define K_WY        7           /* Y-Weiche: r, a je Seite */
+#define K_X         8           /* Kreuzung: l, a */
+#define K_DKW       9           /* Doppelkreuzungsweiche: l, a */
+#define K_BUF       10          /* Gleis mit Prellbock: l */
+
+typedef struct {
+    byte  kind;                 /* K_... */
+    dword l;                    /* Laenge des geraden Strangs in U */
+    dword r;                    /* Radius in U */
+    word  a;                    /* Winkel in 1/100 Grad */
+    word  o;                    /* gerades Stueck vor dem Bogen in U */
+    word  t;                    /* gerades Stueck nach dem Bogen in U */
+} PieceDef;
+
+/* Kurzschreibweise fuer die Tabellen, alle Angaben in U und 1/100 Grad */
+#define STR(l)              { K_STR, l, 0, 0, 0, 0 }
+#define CUR(r,a)            { K_CUR, 0, r, a, 0, 0 }
+#define WLR(l,r,a,o,t)      { K_WL, l, r, a, o, t }, { K_WR, l, r, a, o, t }
+#define BLR(r,a,o)          { K_BL, 0, r, a, o, 0 }, { K_BR, 0, r, a, o, 0 }
+#define W3(l,r,a,o,t)       { K_W3, l, r, a, o, t }
+#define WY(r,a)             { K_WY, 0, r, a, 0, 0 }
+#define KX(l,a)             { K_X, l, 0, a, 0, 0 }
+#define DKW(l,a)            { K_DKW, l, 0, a, 0, 0 }
+#define BUF(l)              { K_BUF, l, 0, 0, 0, 0 }
+
+/* Massgebend sind die Angaben der Hersteller. Wo sie das gerade Stueck
+ * vor oder nach dem Weichenbogen nicht nennen, ergibt es sich aus dem
+ * Parallelgleisabstand: Zwei Weichen Ruecken an Ruecken muessen genau auf
+ * das Nachbargleis fuehren. */
+
+/* Z: Maerklin mini-club, Parallelabstand 25 mm */
+static const PieceDef pZ[] = {
+    STR(11000), STR(5500), STR(2500), STR(22000), STR(10860), STR(11280),
+    CUR(14500, 4500), CUR(19500, 4500), CUR(19500, 3000), CUR(22000, 4500),
+    CUR(22000, 3000), CUR(49000, 1300),
+    WLR(11000, 49000, 1300, 0, 0), KX(11280, 1300), BUF(0)
+};
+/* N: Fleischmann piccolo */
+static const PieceDef pN[] = {
+    STR(22200), STR(11100), STR(5750),
+    CUR(19200, 4500), CUR(22560, 4500), CUR(22560, 1500), CUR(39640, 1500),
+    CUR(43000, 1500),
+    WLR(11100, 43000, 1500, 0, 0), W3(11100, 43000, 1500, 0, 0),
+    KX(11100, 1500), BUF(0)
+};
+/* TT: Tillig Modellgleis, Parallelabstand 43 mm */
+static const PieceDef pTT[] = {
+    STR(16600), STR(8300), STR(4300), STR(4150), STR(3650), STR(2130),
+    CUR(31000, 3000), CUR(31000, 1500), CUR(31000, 750),
+    CUR(35300, 3000), CUR(35300, 1500), CUR(39600, 3000),
+    WLR(12950, 35300, 1500, 288, 3650), WLR(16600, 63100, 1500, 268, 0),
+    WLR(20700, 98400, 1200, 242, 0), KX(16600, 1500), BUF(4300)
+};
+/* H0: Maerklin C-Gleis, Parallelabstand 77,5 mm */
+static const PieceDef pH0C[] = {
+    STR(18830), STR(17170), STR(22930), STR(23610), STR(9420), STR(7750),
+    STR(7080), STR(6430),
+    CUR(36000, 3000), CUR(36000, 1500), CUR(36000, 750),
+    CUR(43750, 3000), CUR(43750, 2430), CUR(43750, 1500), CUR(43750, 570),
+    CUR(51500, 3000), CUR(51500, 1500), CUR(57930, 3000), CUR(64360, 3000),
+    CUR(111460, 1210),
+    WLR(18830, 43750, 2430, 0, 0), WLR(23610, 111460, 1210, 0, 0),
+    BLR(36000, 3000, 7750), W3(18830, 43750, 2430, 0, 0),
+    KX(18830, 2430), DKW(18830, 2430), KX(23610, 1210), DKW(23610, 1210),
+    BUF(7750)
+};
+/* H0: Maerklin K-Gleis */
+static const PieceDef pH0K[] = {
+    STR(18000), STR(9000), STR(4500), STR(3000), STR(2250), STR(16890),
+    STR(15600), STR(3510), STR(21790), STR(4130),
+    CUR(36000, 3000), CUR(42460, 3000), CUR(55390, 3000), CUR(61850, 3000),
+    WLR(22500, 90240, 1443, 0, 0), KX(9000, 4500), BUF(0)
+};
+/* H0: Piko A-Gleis, Parallelabstand 61,88 mm */
+static const PieceDef pH0P[] = {
+    STR(23907), STR(23093), STR(11954), STR(11546), STR(10732), STR(6188),
+    CUR(36000, 3000), CUR(36000, 750), CUR(42188, 3000), CUR(42188, 750),
+    CUR(48375, 3000), CUR(54563, 3000), CUR(90797, 1500),
+    WLR(23907, 90797, 1500, 0, 0), BLR(42188, 3000, 6188),
+    BLR(48375, 3000, 6188), W3(23907, 90797, 1500, 0, 0), WY(90797, 1500),
+    KX(23907, 1500), KX(11954, 3000), DKW(23907, 1500), BUF(0)
+};
+/* H0: Roco Line, Parallelabstand 61,6 mm */
+static const PieceDef pH0R[] = {
+    STR(23000), STR(11500), STR(5750), STR(11900), STR(92000),
+    CUR(35800, 3000), CUR(35800, 750), CUR(41960, 3000), CUR(41960, 750),
+    CUR(48120, 3000), CUR(54280, 3000), CUR(60440, 3000), CUR(82640, 1500),
+    CUR(88800, 1500), CUR(196200, 500),
+    WLR(23000, 87350, 1500, 0, 400), WLR(34500, 194600, 1000, 0, 710),
+    BLR(35800, 3000, 6160), BLR(41960, 3000, 6160), BLR(54280, 3000, 6160),
+    KX(23000, 1500), DKW(23000, 1500), KX(11900, 3000), BUF(0)
+};
+/* H0e: Gleise von Roco, Weichen von Tillig */
+static const PieceDef pH0e[] = {
+    STR(13440), STR(4790), CUR(26180, 3000), CUR(49300, 1310),
+    WLR(12800, 40900, 1800, 161, 0), BUF(0)
+};
+/* H0m: Weichen von Tillig, gerade Stuecke zum Zuschneiden vom Flexgleis */
+static const PieceDef pH0m[] = {
+    STR(20000), STR(10000), STR(5000), CUR(35000, 3000), CUR(49000, 1800),
+    WLR(15500, 49000, 1800, 358, 0), BUF(0)
+};
+/* S: freie Masse, kein Herstellersystem */
+static const PieceDef pS[] = {
+    STR(20000), STR(10000), STR(5000), CUR(55000, 3000), CUR(65000, 3000),
+    CUR(90000, 1500), WLR(24000, 90000, 1500, 0, 700), KX(24000, 1500), BUF(0)
+};
+/* 0: Lenz, Parallelabstand 114,3 mm */
+static const PieceDef p0Lenz[] = {
+    STR(44412), STR(13049), CUR(91440, 2250), CUR(102870, 2250),
+    CUR(102870, 750), CUR(164939, 1125),
+    WLR(45539, 164939, 1125, 563, 13049), DKW(58588, 1125), BUF(0)
+};
+/* 1: Maerklin */
+static const PieceDef p1Mae[] = {
+    STR(30000), STR(90000), STR(10000), CUR(60000, 3000), CUR(102000, 2250),
+    CUR(117600, 2250), CUR(155000, 2250), WLR(30000, 60000, 3000, 0, 0), BUF(0)
+};
+/* G: Piko */
+static const PieceDef pG[] = {
+    STR(32154), STR(27846), STR(16077), STR(13923), STR(9615), STR(60000),
+    STR(120000),
+    CUR(60000, 3000), CUR(92154, 3000), CUR(92154, 750), CUR(124308, 1500),
+    CUR(124308, 750), CUR(156462, 1500), CUR(156462, 750),
+    WLR(32154, 60000, 3000, 0, 0), WLR(41769, 92154, 2250, 0, 0),
+    WLR(48231, 124308, 2250, 0, 0), WLR(60000, 156462, 2250, 0, 0),
+    KX(32154, 3000), BUF(0)
+};
+
+#undef STR
+#undef CUR
+#undef WLR
+#undef BLR
+#undef W3
+#undef WY
+#undef KX
+#undef DKW
+#undef BUF
+
+/* Artikelnummern in derselben Reihenfolge, durch | getrennt. Wo sie sich
+ * nicht sicher ermitteln liessen, steht die Bezeichnung des Stuecks. */
+@start StringsUI, data;
+@chunk char ArtZ[]   = "8500|8503|8504|8505|8506|8507|8510|8520|8521|8530|8531|"
+                       "8591|8562|8563|8559|Prellbock";
+@chunk char ArtN[]   = "9100|9101|G 57,5|9120|9125|9127|9131|9136|9170|9171|9157|"
+                       "9162/9163|Prellbock";
+@chunk char ArtTT[]  = "83101|83102|83105|83103|83104|83120|83109|83110|83113|"
+                       "83106|83107|83111|83324|83323|83332|EW2 re|EW3 li|83341|"
+                       "K1|Prellbock";
+@chunk char ArtH0C[] = "24188|24172|24229|24236|24094|24077|24071|24064|24130|"
+                       "24115|24107|24230|24224|24215|24206|24330|24315|24430|"
+                       "24530|24912|24611|24612|24711|24712|24671|24672|24630|"
+                       "24640|24624|24740|24720|24977";
+@chunk char ArtH0K[] = "2200|2201|2202|2203|2204|2206|2207|2208|2209|2293|2221|"
+                       "2231|2241|2251|22715|22716|2258|Prellbock";
+@chunk char ArtH0P[] = "55200|55201|55202|55203|55204|55205|55211|55251|55212|"
+                       "55252|55213|55214|55219|55220|55221|55222|55223|55227|"
+                       "55228|55225|55226|55240|55241|55224|Prellbock";
+@chunk char ArtH0R[] = "42410|42412|42413|42411|42406|42422|42408|42423|42409|"
+                       "42424|42425|42426|42427|42428|42430|42442|42443|Wl10|"
+                       "42489|BWl2/3|BWr2/3|BWl3/4|BWr3/4|BWl5/6|BWr5/6|K15|"
+                       "DKW15|K30|Prellbock";
+@chunk char ArtH0e[] = "G 134,4|G 47,9|32204|Gegenbogen|85638|EW 18 re|Prellbock";
+@chunk char ArtH0m[] = "Flex 200|Flex 100|Flex 50|Flex R350|Flex R490|EW 18 li|"
+                       "85631|Prellbock";
+@chunk char ArtS[]   = "G200|G100|G50|R550|R650|R900|W15 li|W15 re|K15|Prellbock";
+@chunk char Art0[]   = "45010|45011|45021|45022|45023|45025|45031|45032|DKW|"
+                       "Prellbock";
+@chunk char Art1[]   = "5903|59061|59053|5922|5935|59072|59076|5965|5966|Prellbock";
+@chunk char ArtG[]   = "35200|35201|35202|35203|35204|35208|35209|35211|35213|"
+                       "35214|35215|G-R5 7,5|35217|35218|35220|35221|35228|35229|"
+                       "35222|35223|35226|35227|35240|35280";
+@end StringsUI;
+
+typedef struct {
+    byte  gauge;                /* G_... */
+    byte  count;                /* Anzahl der Stuecke */
+    const PieceDef *def;
+    optr  art;                  /* Artikelnummern */
+} SystemDef;
+
+#define SYS(g, tab, art)    { g, sizeof(tab) / sizeof(tab[0]), tab, art }
+static const SystemDef systems[] = {
+    SYS(G_Z,   pZ,     @ArtZ),
+    SYS(G_N,   pN,     @ArtN),
+    SYS(G_TT,  pTT,    @ArtTT),
+    SYS(G_H0,  pH0C,   @ArtH0C),
+    SYS(G_H0,  pH0K,   @ArtH0K),
+    SYS(G_H0,  pH0P,   @ArtH0P),
+    SYS(G_H0,  pH0R,   @ArtH0R),
+    SYS(G_H0E, pH0e,   @ArtH0e),
+    SYS(G_H0M, pH0m,   @ArtH0m),
+    SYS(G_S,   pS,     @ArtS),
+    SYS(G_0,   p0Lenz, @Art0),
+    SYS(G_1,   p1Mae,  @Art1),
+    SYS(G_G,   pG,     @ArtG)
+};
+#define NSYSTEM     (sizeof(systems) / sizeof(systems[0]))
+
+/***********************************************************************
+ *              Straenge
+ ***********************************************************************
+ * Ein Gleisstueck besteht aus ein bis drei Straengen. Jeder Strang ist
+ * eine Gerade, dann ein Kreisbogen, dann wieder eine Gerade; jedes Teil
+ * darf fehlen. Der Bogen steht nicht mit Mittelpunkt und Winkel da,
+ * sondern mit seiner Sehne: So liegen Anfang und Ende immer genau, auch
+ * beim Flexgleis mit krummen Radien.
+ ***********************************************************************/
+typedef struct {
+    FPt    s;                   /* Anfang in U */
+    FPt    d;                   /* Richtung am Anfang */
+    sdword l;                   /* gerades Stueck vor dem Bogen in U */
+    FPt    c;                   /* Sehne: Vektor ueber den Bogen in U */
+    sdword h;                   /* Laenge der Sehne in U, 0 = kein Bogen */
+    FPt    e;                   /* Richtung am Ende */
+    sdword t;                   /* gerades Stueck nach dem Bogen in U */
+} Path;
+
+/* ein Gleisende: Lage und Richtung nach aussen */
+typedef struct {
+    FPt p;                      /* in U, vom Bezugspunkt o aus */
+    FPt d;
+} PEnd;
+
+/* ein Gleisstueck in seiner Lage auf dem Blatt */
+typedef struct {
+    FPt  o;                     /* Bezugspunkt auf dem Blatt in Punkten */
+    byte gauge;                 /* Spurweite G_... */
+    byte kind;                  /* K_... */
+    byte np, ne;                /* Anzahl der Straenge und Enden */
+    word mark, id;              /* Marke, siehe mobahn.goc */
+    word radius;                /* Flexgleis: Radius in mm, 0 = gerade */
+    Path path[3];
+    PEnd end[4];
+} Track;
+
+#pragma code_seg("TrackCode")
+
+/***********************************************************************
+ *              SetPath
+ ***********************************************************************
+ * ZWECK:       Strang ab (0,0) nach rechts beschreiben.
+ * PARAMETER:   p       Strang
+ *              l       Gerade davor in U
+ *              r, a    Radius in U und Winkel in 1/100 Grad, 0 = kein Bogen
+ *              side    +1 = Bogen nach rechts, -1 = nach links
+ *              t       Gerade danach in U
+ ***********************************************************************/
+static void
+SetPath(Path *p, dword l, dword r, word a, sword side, dword t)
+{
+    WWFixedAsDWord ang = ((dword) a << 16) / 100;
+    WWFixedAsDWord half = ang / 2, v;
+
+    memset(p, 0, sizeof(Path));
+    p->d.x = p->e.x = MakeWWFixed(1);
+    p->l = l;
+    p->t = t;
+    if (!r) return;
+    p->e.x = GrQuickCosine(ang);
+    v = GrQuickSine(ang);
+    p->e.y = (sdword) v * side;
+    Renorm(&p->e);
+    /* Endpunkt des Bogens: x = r sin a, y = r (1 - cos a) */
+    p->c.x = GrMulWWFixed(r, v);
+    p->c.y = (sdword) GrMulWWFixed(r, MakeWWFixed(1) - p->e.x) * side;
+    p->h = 2 * (sdword) GrMulWWFixed(r, GrQuickSine(half));
+}
+
+/* Endpunkt eines Strangs */
+static void
+PathEnd(Path *p, FPt *q)
+{
+    q->x = p->s.x + GrMulWWFixed(p->l, p->d.x) + p->c.x + GrMulWWFixed(p->t, p->e.x);
+    q->y = p->s.y + GrMulWWFixed(p->l, p->d.y) + p->c.y + GrMulWWFixed(p->t, p->e.y);
+}
+
+/***********************************************************************
+ *              FindEnds
+ ***********************************************************************
+ * ZWECK:       Gleisenden aus den Straengen bestimmen. Alle Straenge einer
+ *              Weiche beginnen am selben Punkt, das ist Ende 0. Eine
+ *              Kreuzung hat zwei Anfaenge.
+ ***********************************************************************/
+static void _near
+FindEnds(Track *tr)
+{
+    PEnd *e = tr->end;
+    word  i;
+    Boolean cross = (tr->kind == K_X || tr->kind == K_DKW);
+
+    for (i = 0; i < tr->np; i++) {
+        if (i == 0 || cross) {
+            e->p = tr->path[i].s;               /* Anfang, zeigt nach hinten */
+            e->d.x = -(sdword) tr->path[i].d.x;
+            e->d.y = -(sdword) tr->path[i].d.y;
+            e++;
+        }
+        if (tr->kind == K_BUF) break;           /* Prellbock: hier ist Schluss */
+        PathEnd(&tr->path[i], &e->p);
+        e->d = tr->path[i].e;
+        e++;
+    }
+    tr->ne = (byte) (e - tr->end);
+}
+
+/***********************************************************************
+ *              MakePiece
+ ***********************************************************************
+ * ZWECK:       Gleisstueck aus der Tabelle in Grundstellung aufbauen.
+ * PARAMETER:   tr    bekommt das Stueck
+ *              sys   Gleissystem
+ *              n     Nummer des Stuecks
+ ***********************************************************************/
+static void
+MakePiece(Track *tr, word sys, word n)
+{
+    const PieceDef *d = &systems[sys].def[n];
+    Path *p = tr->path;
+    sword side = 1;
+
+    memset(tr, 0, sizeof(Track));
+    tr->gauge = systems[sys].gauge;
+    tr->kind = d->kind;
+    tr->mark = MARK_PIECE;
+    tr->id = (sys << 8) | n;
+    tr->np = 2;
+    switch (d->kind) {
+        case K_STR:
+        case K_BUF:
+            SetPath(&p[0], d->l, 0, 0, 0, 0);
+            tr->np = 1;
+            break;
+        case K_CUR:
+            SetPath(&p[0], 0, d->r, d->a, 1, 0);
+            tr->np = 1;
+            break;
+        case K_WL:
+            side = -1;
+            /* weiter wie rechts */
+        case K_WR:
+            SetPath(&p[0], d->l, 0, 0, 0, 0);
+            SetPath(&p[1], d->o, d->r, d->a, side, d->t);
+            break;
+        case K_BL:
+            side = -1;
+            /* weiter wie rechts */
+        case K_BR:
+            SetPath(&p[0], 0, d->r, d->a, side, 0);
+            SetPath(&p[1], d->o, d->r, d->a, side, 0);
+            break;
+        case K_W3:
+            SetPath(&p[0], d->l, 0, 0, 0, 0);
+            SetPath(&p[1], d->o, d->r, d->a, -1, d->t);
+            SetPath(&p[2], d->o, d->r, d->a, 1, d->t);
+            tr->np = 3;
+            break;
+        case K_WY:
+            SetPath(&p[0], 0, d->r, d->a, -1, 0);
+            SetPath(&p[1], 0, d->r, d->a, 1, 0);
+            break;
+        case K_X:
+        case K_DKW:
+            /* zwei Geraden, die sich in der Mitte schneiden */
+            SetPath(&p[0], d->l, 0, 0, 0, 0);
+            SetPath(&p[1], d->l, 0, 0, 0, 0);
+            p[1].d.x = GrQuickCosine(((dword) d->a << 16) / 100);
+            p[1].d.y = GrQuickSine(((dword) d->a << 16) / 100);
+            Renorm(&p[1].d);
+            p[1].e = p[1].d;
+            p[1].s.x = d->l / 2 - GrMulWWFixed(d->l / 2, p[1].d.x);
+            p[1].s.y = -(sdword) GrMulWWFixed(d->l / 2, p[1].d.y);
+            break;
+    }
+    FindEnds(tr);
+}
+
+/***********************************************************************
+ *              Attach
+ ***********************************************************************
+ * ZWECK:       Stueck mit seinem Ende k an einen Punkt anschliessen.
+ * PARAMETER:   tr   Stueck in Grundstellung (wird gedreht)
+ *              k    Nummer des Endes, das an den Punkt kommt
+ *              at   Punkt auf dem Blatt
+ *              dir  Richtung, in die das vorhandene Gleisende zeigt
+ * VORGEHEN:    Ende k muss genau entgegen dir zeigen. Die Drehung dafuer
+ *              ist -dir mal die gespiegelte Richtung von Ende k.
+ ***********************************************************************/
+static void
+Attach(Track *tr, word k, FPt *at, FPt *dir)
+{
+    FPt  rot, v;
+    word i;
+
+    rot.x = tr->end[k].d.x;
+    rot.y = -(sdword) tr->end[k].d.y;
+    v.x = -(sdword) dir->x;
+    v.y = -(sdword) dir->y;
+    Rot(&rot, &rot, &v);
+    Renorm(&rot);
+    for (i = 0; i < tr->np; i++) {
+        Rot(&tr->path[i].s, &tr->path[i].s, &rot);
+        Rot(&tr->path[i].d, &tr->path[i].d, &rot);
+        Rot(&tr->path[i].c, &tr->path[i].c, &rot);
+        Rot(&tr->path[i].e, &tr->path[i].e, &rot);
+        Renorm(&tr->path[i].d);
+        Renorm(&tr->path[i].e);
+    }
+    FindEnds(tr);
+    tr->o.x = at->x - PtFromU(tr->end[k].p.x);
+    tr->o.y = at->y - PtFromU(tr->end[k].p.y);
+}
+
+/* Lage eines Gleisendes auf dem Blatt */
+static void
+EndOnSheet(Track *tr, word k, FPt *p)
+{
+    p->x = tr->o.x + PtFromU(tr->end[k].p.x);
+    p->y = tr->o.y + PtFromU(tr->end[k].p.y);
+}
+
+/***********************************************************************
+ *              MakeFlex
+ ***********************************************************************
+ * ZWECK:       Flexgleis als Kreisbogen: beginnt in p mit der Richtung d
+ *              und endet in q. Dadurch liegt der Bogen schon fest.
+ * RUECKGABE:   FALSE, wenn q zu nah ist, weiter als 2,5 m entfernt oder
+ *              fast hinter dem Anfang liegt
+ * VORGEHEN:    Der Winkel zwischen d und der Sehne ist der halbe Bogen-
+ *              winkel. Mit co, si = Kosinus und Sinus davon:
+ *              Radius = Sehne / (2 si), Endrichtung = d um den doppelten
+ *              Winkel gedreht.
+ ***********************************************************************/
+static Boolean
+MakeFlex(Track *tr, FPt *p, FPt *d, FPt *q, byte gauge)
+{
+    FPt  v, u, n, w;
+    WWFixedAsDWord h, co, si, a;
+    Path *pa = &tr->path[0];
+    sdword len, r = 0;
+
+    v.x = q->x - p->x;
+    v.y = q->y - p->y;
+    h = Hypot(v.x, v.y);
+    if ((sdword) h < 0x18000) return FALSE;     /* kuerzer als 1,5 Punkt */
+    u.x = GrSDivWWFixed(v.x, h);
+    u.y = GrSDivWWFixed(v.y, h);
+    Renorm(&u);
+    n.x = -(sdword) d->y;                       /* n: rechts von d */
+    n.y = d->x;
+    co = Dot(&u, d);
+    si = Dot(&u, &n);
+    if ((sdword) co < 0x2000) return FALSE;     /* mehr als 165 Grad */
+
+    memset(tr, 0, sizeof(Track));
+    tr->o = *p;
+    tr->gauge = gauge;
+    tr->kind = K_STR;
+    tr->np = 1;
+    pa->d = *d;
+    pa->c.x = UFromPt(v.x);
+    pa->c.y = UFromPt(v.y);
+    len = pa->h = UFromPt(h);
+    if (len > 250000L) return FALSE;            /* sonst reicht DU nicht */
+    if (AbsW(si) < 0x80) {                      /* unter 0,1 Grad: gerade */
+        pa->d = pa->e = u;
+        pa->l = len;
+        pa->c.x = pa->c.y = 0;
+        pa->h = 0;
+    } else {
+        w.x = GrMulWWFixed(co, co) - GrMulWWFixed(si, si);
+        w.y = 2 * GrMulWWFixed(co, si);
+        Rot(&pa->e, &w, d);
+        Renorm(&pa->e);
+        r = (sdword) GrSDivWWFixed(len, 2 * AbsW(si)) / 100;
+        /* Bogenlaenge = Sehne * Winkel / Sinus; unter 6 Grad ist der
+         * Unterschied kleiner als ein Tausendstel. 57,2958 Grad = 1 */
+        if (AbsW(si) > 0x1a00) {
+            a = GrQuickArcSine(AbsW(si), 1);
+            a = GrUDivWWFixed(a, 3754937L);
+            len = GrMulWWFixed(len, GrUDivWWFixed(a, AbsW(si)));
+        }
+    }
+    if (r > 16000) r = 16000;
+    len = (len + 50) / 100;
+    tr->radius = (word) r;
+    tr->mark = MARK_FLEX;
+    tr->id = (word) len;                        /* Laenge in mm */
+    FindEnds(tr);
+    return TRUE;
+}
+
+/***********************************************************************
+ *              MakeJoin
+ ***********************************************************************
+ * ZWECK:       Zwei Gleisenden mit Flexgleis verbinden. Ein einziger Bogen
+ *              passt nur selten an beide Richtungen, zwei Boegen, die
+ *              ohne Knick ineinander uebergehen, fast immer.
+ * PARAMETER:   t1, t2   bekommen die beiden Boegen
+ *              p, dp    erstes Ende und die Richtung, in die es zeigt
+ *              q, dq    zweites Ende, ebenso
+ * RUECKGABE:   FALSE, wenn es nicht geht
+ * VORGEHEN:    Gesucht ist die Strecke s, die man an beiden Enden gerade
+ *              weitergeht (Hilfspunkte p + s dp und q + s dq); in der Mitte
+ *              dazwischen treffen sich die Boegen. Mit v = q - p, der
+ *              Laenge L von v und t = dp - dq gilt
+ *                  s = L / (b + Wurzel(b*b + 2 * (1 - k)))
+ *              mit b = (v/L) * t und k = -(dp * dq).
+ ***********************************************************************/
+static Boolean
+MakeJoin(Track *t1, Track *t2, FPt *p, FPt *dp, FPt *q, FPt *dq, byte gauge)
+{
+    FPt  v, u, t, m;
+    WWFixedAsDWord len, b, k, s;
+
+    v.x = q->x - p->x;
+    v.y = q->y - p->y;
+    len = Hypot(v.x, v.y);
+    if ((sdword) len < 0x40000) return FALSE;
+    u.x = GrSDivWWFixed(v.x, len);
+    u.y = GrSDivWWFixed(v.y, len);
+    t.x = dp->x - dq->x;
+    t.y = dp->y - dq->y;
+    b = Dot(&u, &t);
+    k = -(sdword) Dot(dp, dq);
+    s = GrMulWWFixed(b, b) + 2 * (MakeWWFixed(1) - k);
+    if ((sdword) s < 0) s = 0;
+    /* Wurzel: siehe HINWEIS bei Hypot() */
+    s = b + (GrSqrRootWWFixed((s << 10) + MakeWWFixed(2)) >> 5);
+    if ((sdword) s < 0x1000) return FALSE;
+    s = GrUDivWWFixed(len, s);
+    m.x = p->x + (sdword) (v.x + GrMulWWFixed(s, dp->x) + GrMulWWFixed(s, dq->x)) / 2;
+    m.y = p->y + (sdword) (v.y + GrMulWWFixed(s, dp->y) + GrMulWWFixed(s, dq->y)) / 2;
+    return MakeFlex(t1, p, dp, &m, gauge) && MakeFlex(t2, q, dq, &m, gauge);
+}
+
+/* Zeichnen in einem eigenen Code-Block: GEOS laedt Code blockweise, kleine
+ * Bloecke schonen den Speicher. */
+#pragma code_seg("DrawCode")
+
+/***********************************************************************
+ *              PathPoints
+ ***********************************************************************
+ * ZWECK:       Strang in Punkte aufloesen, zum Zeichnen.
+ * PARAMETER:   p     Strang
+ *              off   Abstand von der Gleismitte in U, + = rechts
+ *              pt    bekommt die Punkte in U (hoechstens MAXPT)
+ *              few   TRUE: grob, fuer die Vorschau beim Ziehen
+ * RUECKGABE:   Anzahl der Punkte
+ * VORGEHEN:    Ein Kreisbogen ist genau eine rationale Bezierkurve. Mit
+ *              der Sehne c (Laenge h), der Anfangsrichtung d und
+ *              w = Kosinus des halben Winkels ist fuer t = 0 bis 1
+ *                  Z = t(1-t) h d + t*t c,   N = (1-t)^2 + 2wt(1-t) + t*t
+ *              der Punkt Z / N. Die Ableitung gibt die Richtung, quer dazu
+ *              liegen die Schienen.
+ ***********************************************************************/
+#define MAXPT       31
+
+static word
+PathPoints(Path *p, sdword off, FPt *pt, Boolean few)
+{
+    FPt  s = p->s, c, n, z, dz, g;
+    WWFixedAsDWord w, si, t, t1, tt, den, dden, len;
+    word i, k, cnt = 0;
+
+    n.x = -(sdword) p->d.y;
+    n.y = p->d.x;
+    pt[cnt].x = s.x + GrMulWWFixed(off, n.x);
+    pt[cnt++].y = s.y + GrMulWWFixed(off, n.y);
+    if (p->l) {
+        s.x += GrMulWWFixed(p->l, p->d.x);
+        s.y += GrMulWWFixed(p->l, p->d.y);
+        pt[cnt].x = s.x + GrMulWWFixed(off, n.x);
+        pt[cnt++].y = s.y + GrMulWWFixed(off, n.y);
+    }
+    if (p->h) {
+        c.x = GrSDivWWFixed(p->c.x, p->h);      /* Sehne mit Laenge 1 */
+        c.y = GrSDivWWFixed(p->c.y, p->h);
+        w = Dot(&c, &p->d);
+        si = AbsW(Dot(&c, &n));
+        k = (few ? 2 : 3) + (word) IntegerOf(si * (few ? 5 : 24));
+        for (i = 1; i <= k; i++) {
+            t = MakeWWFixed(i) / k;
+            t1 = MakeWWFixed(1) - t;
+            tt = GrMulWWFixed(t, t1);
+            den = GrMulWWFixed(t1, t1) + 2 * GrMulWWFixed(w, tt) + GrMulWWFixed(t, t);
+            z.x = GrMulWWFixed(tt, p->d.x) + GrMulWWFixed(GrMulWWFixed(t, t), c.x);
+            z.y = GrMulWWFixed(tt, p->d.y) + GrMulWWFixed(GrMulWWFixed(t, t), c.y);
+            pt[cnt].x = s.x + GrMulWWFixed(p->h, GrSDivWWFixed(z.x, den));
+            pt[cnt].y = s.y + GrMulWWFixed(p->h, GrSDivWWFixed(z.y, den));
+            if (i == k) {                       /* Ende genau treffen */
+                pt[cnt].x = s.x + p->c.x;
+                pt[cnt].y = s.y + p->c.y;
+                g = p->e;
+            } else {
+                /* Richtung: Z' N - Z N' */
+                dz.x = GrMulWWFixed(t1 - t, p->d.x) + 2 * GrMulWWFixed(t, c.x);
+                dz.y = GrMulWWFixed(t1 - t, p->d.y) + 2 * GrMulWWFixed(t, c.y);
+                dden = 2 * GrMulWWFixed(w, t1 - t) + 2 * (t - t1);
+                g.x = GrMulWWFixed(dz.x, den) - GrMulWWFixed(z.x, dden);
+                g.y = GrMulWWFixed(dz.y, den) - GrMulWWFixed(z.y, dden);
+                len = Hypot(g.x, g.y);
+                g.x = GrSDivWWFixed(g.x, len);
+                g.y = GrSDivWWFixed(g.y, len);
+            }
+            pt[cnt].x += (dword) -(sdword) GrMulWWFixed(off, g.y);
+            pt[cnt++].y += GrMulWWFixed(off, g.x);
+        }
+        s.x += p->c.x;
+        s.y += p->c.y;
+    }
+    if (p->t) {
+        n.x = -(sdword) p->e.y;
+        n.y = p->e.x;
+        pt[cnt].x = s.x + GrMulWWFixed(p->t, p->e.x) + GrMulWWFixed(off, n.x);
+        pt[cnt++].y = s.y + GrMulWWFixed(p->t, p->e.y) + GrMulWWFixed(off, n.y);
+    }
+    return cnt;
+}
+
+/***********************************************************************
+ *              DrawTrack
+ ***********************************************************************
+ * ZWECK:       Gleisstueck zeichnen, in eine Grafikfolge fuer das Blatt
+ *              oder in die Vorschau. Reihenfolge: Bettung aller Straenge,
+ *              darauf die Schienen, zuletzt Stossstriche an den Enden.
+ * PARAMETER:   gs    GState; seine Einheit ist DU (1/10 mm am Modell)
+ *              tr    Gleisstueck
+ *              art   Artikelnummer zum Anschreiben oder NULL
+ *              size  Schrifthoehe in DU
+ ***********************************************************************/
+#define DU(u)   ((sword) (((sdword) (u) + ((sdword) (u) < 0 ? -5 : 5)) / 10))
+
+/* Punkte in ganze Zeichenkoordinaten wandeln, auf Wunsch rueckwaerts */
+static void _near
+ToPoints(FPt *f, Point *p, word n, Boolean back)
+{
+    word i;
+
+    for (i = 0; i < n; i++) {
+        p[i].P_x = DU(f[back ? n - 1 - i : i].x);
+        p[i].P_y = DU(f[back ? n - 1 - i : i].y);
+    }
+}
+
+static void
+DrawTrack(GStateHandle gs, Track *tr, char *art, word size)
+{
+    FPt   f[MAXPT], c, u;
+    Point p[2 * MAXPT];
+    sdword half = gauges[tr->gauge].width / 2, bed = half * 7 / 4;
+    byte  col = gauges[tr->gauge].color;
+    word  i, k, n;
+    WWFixedAsDWord ang;
+    sword y;
+    Boolean flip = FALSE;
+
+    /* GrObj stellt vorher die Attribute des Objekts ein, dort sind Linie
+     * und Flaeche durchsichtig */
+    GrSetAreaMaskSys(gs, SDM_100);
+    GrSetLineMaskSys(gs, SDM_100);
+    GrSetLineEnd(gs, LE_BUTTCAP);
+    GrSetLineJoin(gs, LJ_BEVELED);
+
+    /* Bettung: Vieleck aus linker Kante hin und rechter Kante zurueck */
+    GrSetAreaColor(gs, CF_RGB, rgb[col][0], rgb[col][1], rgb[col][2]);
+    for (i = 0; i < tr->np; i++) {
+        n = PathPoints(&tr->path[i], -bed, f, FALSE);
+        if (n < 2) continue;                    /* Prellbock ohne Laenge */
+        ToPoints(f, p, n, FALSE);
+        PathPoints(&tr->path[i], bed, f, FALSE);
+        ToPoints(f, p + n, n, TRUE);
+        GrFillPolygon(gs, ODD_EVEN, p, 2 * n);
+    }
+    /* Schienen */
+    GrSetLineColor(gs, CF_RGB, 0, 0, 0);
+    GrSetLineWidth(gs, MakeWWFixed(half / 85 + 1));
+    for (i = 0; i < tr->np; i++) {
+        for (k = 0; k < 2; k++) {
+            n = PathPoints(&tr->path[i], k ? half : -half, f, FALSE);
+            if (n < 2) continue;
+            ToPoints(f, p, n, FALSE);
+            GrDrawPolyline(gs, p, n);
+        }
+    }
+    /* DKW: ein Strich in der Mitte unterscheidet sie von der Kreuzung */
+    if (tr->kind == K_DKW) {
+        c.y = tr->path[0].s.y + (sdword) GrMulWWFixed(tr->path[0].l, tr->path[0].d.y) / 2;
+        c.x = tr->path[0].s.x + (sdword) GrMulWWFixed(tr->path[0].l, tr->path[0].d.x) / 2;
+        u.x = GrMulWWFixed(2 * bed, tr->path[0].d.x);
+        u.y = GrMulWWFixed(2 * bed, tr->path[0].d.y);
+        GrSetLineWidth(gs, MakeWWFixed(half / 25 + 1));
+        GrDrawLine(gs, DU(c.x - u.x), DU(c.y - u.y), DU(c.x + u.x), DU(c.y + u.y));
+    }
+    /* Stossstriche quer ueber die Bettung */
+    GrSetLineWidth(gs, MakeWWFixed(half / 60 + 1));
+    for (i = 0; i < tr->ne; i++) {
+        c = tr->end[i].p;
+        u.x = -(sdword) GrMulWWFixed(bed, tr->end[i].d.y);
+        u.y = GrMulWWFixed(bed, tr->end[i].d.x);
+        GrDrawLine(gs, DU(c.x - u.x), DU(c.y - u.y), DU(c.x + u.x), DU(c.y + u.y));
+    }
+    if (tr->kind == K_BUF) {                    /* Prellbock: dicker Querbalken */
+        PathEnd(&tr->path[0], &c);
+        u.x = -(sdword) GrMulWWFixed(bed, tr->path[0].e.y);
+        u.y = GrMulWWFixed(bed, tr->path[0].e.x);
+        GrSetLineColor(gs, CF_RGB, rgb[C_ROOF][0], rgb[C_ROOF][1], rgb[C_ROOF][2]);
+        GrSetLineWidth(gs, MakeWWFixed(half / 18 + 1));
+        GrDrawLine(gs, DU(c.x - u.x), DU(c.y - u.y), DU(c.x + u.x), DU(c.y + u.y));
+    }
+    if (!art) return;
+
+    /* Artikelnummer neben dem ersten Strang, von unten oder rechts lesbar */
+    PathEnd(&tr->path[0], &c);
+    u.x = c.x - tr->path[0].s.x;
+    u.y = c.y - tr->path[0].s.y;
+    n = PathPoints(&tr->path[0], 0, f, TRUE);
+    c = f[n / 2];
+    if (n == 2) {                               /* Gerade: Mitte */
+        c.x = f[0].x + (sdword) (f[1].x - f[0].x) / 2;
+        c.y = f[0].y + (sdword) (f[1].y - f[0].y) / 2;
+    }
+    if ((sdword) u.x < 0 || (u.x == 0 && (sdword) u.y > 0)) {
+        u.x = -(sdword) u.x;
+        u.y = -(sdword) u.y;
+        flip = TRUE;                            /* Stueck laeuft nach links */
+    }
+    ang = Hypot(u.x, u.y);
+    if (!ang) return;
+    ang = GrQuickArcSine(GrUDivWWFixed(AbsW(u.y), ang), 1);
+    if ((sdword) u.y > 0 && ang) ang = MakeWWFixed(360) - ang;
+    GrSaveState(gs);
+    GrApplyTranslation(gs, MakeWWFixed(DU(c.x)), MakeWWFixed(DU(c.y)));
+    GrApplyRotation(gs, ang);
+    GrSetTextMaskSys(gs, SDM_100);
+    GrSetTextColor(gs, CF_RGB, 0, 0, 0);
+    GrSetFont(gs, FID_DTC_URW_SANS, MakeWWFixed(size));
+    n = strlen(art);
+    /* ueber das Gleis, bei einem Abzweig nach oben aber darunter */
+    y = -(sword) (bed / 10) - (sword) (size + size / 6);
+    if ((tr->kind == K_WL || tr->kind == K_BL) != flip &&
+        tr->kind >= K_WL && tr->kind <= K_BR) y = (sword) (bed / 10) + size / 12;
+    GrDrawText(gs, -(sword) (n * size / 4), y, art, 0);
+    GrRestoreState(gs);
+}
+
+/***********************************************************************
+ *              PutPiece
+ ***********************************************************************
+ * ZWECK:       Bezeichnung eines Stuecks anhaengen, z.B.
+ *              "24230 Bogen R 437,5  30 Grad" oder "9100 Gerade 222".
+ ***********************************************************************/
+static char *
+PutPiece(char *p, word sys, word n)
+{
+    const PieceDef *d = &systems[sys].def[n];
+
+    p = PutField(p, systems[sys].art, n);
+    p = PutS(p, "  ");
+    p = PutField(p, @StrKinds, d->kind);
+    if (d->l) {
+        p = PutS(p, " ");
+        p = PutU(p, d->l);
+    }
+    if (d->r) {
+        p = PutS(p, (d->kind == K_CUR || d->kind == K_BL || d->kind == K_BR || !d->l)
+                    ? " R " : "/R ");
+        p = PutU(p, d->r);
+    }
+    if (d->a) {
+        p = PutS(p, "  ");
+        p = PutU(p, d->a);
+        p = PutS(p, "\241");                    /* Gradzeichen */
+    }
+    return p;
+}
+
+/* Laenge eines Stuecks ueber den ersten Strang in U, fuer die Stueckliste */
+static dword
+PieceLen(word sys, word n)
+{
+    const PieceDef *d = &systems[sys].def[n];
+
+    if (d->l || !d->r) return d->l;
+    /* Bogen: Radius * Winkel / 57,2958 Grad */
+    return GrMulWWFixed(d->r, ((dword) d->a << 16) / 100) * 100 / 5730;
+}
+
+#pragma code_seg()

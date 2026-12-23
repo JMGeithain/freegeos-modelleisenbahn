@@ -1,0 +1,854 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Modelleisenbahn 1.0 fuer FreeGEOS
+ *  DATEI:     gplan.goh  -  Oberflaeche des Gleisplan-Teils:
+ *                           Menue und Leiste "Anlage", Dialoge, Texte
+ *
+ *  Alle Befehle gehen an den Prozess (gcmd.goh).
+ *
+ *  SPDX-License-Identifier: Apache-2.0
+ *  2026 (c) Johannes Moeller, Syhra
+ *
+ ***********************************************************************/
+
+/***********************************************************************
+ *              Texte, die das Programm selbst schreibt (ResEdit)
+ *
+ *  Listen sind durch | getrennt; die Reihenfolge darf sich nicht aendern.
+ ***********************************************************************/
+@start StringsUI, data;
+
+/* Gleissysteme wie systems[] und Spurweiten wie gauges[] (gtrack.goh) */
+@chunk char StrSystems[] =
+    "Z M\212rklin mini-club|"
+    "N Fleischmann piccolo|"
+    "TT Tillig Modellgleis|"
+    "H0 M\212rklin C-Gleis|"
+    "H0 M\212rklin K-Gleis|"
+    "H0 Piko A-Gleis|"
+    "H0 Roco Line|"
+    "H0e Roco/Tillig|"
+    "H0m Tillig|"
+    "S freie Ma\247e|"
+    "0 Lenz|"
+    "1 M\212rklin|"
+    "G Piko";
+@chunk char StrGauges[] = "Z|N|TT|H0|H0e|H0m|S|0|1|G";
+
+/* Arten von Gleisstuecken K_STR ... K_BUF */
+@chunk char StrKinds[] = "Gerade|Bogen|Weiche links|Weiche rechts|"
+                         "Bogenweiche links|Bogenweiche rechts|Dreiwegweiche|"
+                         "Y-Weiche|Kreuzung|DKW|Prellbock";
+
+/* Statuszeile: Erklaerung je Werkzeug (T_NONE ... T_DIM) */
+@chunk char StrHints[] =
+    "GeoDraw-Werkzeug aktiv. F\237r Gleise und Geb\212ude ein Werkzeug der Leiste Anlage w\212hlen.|"
+    "Gleis: auf ein offenes Gleisende klicken; ziehen bestimmt links, rechts oder die Richtung. Esc = fertig.|"
+    "Flexgleis: von einem Gleisende ziehen, auf Wunsch bis zu einem anderen Gleisende.|"
+    "Platte: von Ecke zu Ecke aufziehen.|"
+    "Geb\212ude: ins Blatt klicken.|"
+    "Ma\247: von einem Punkt zum anderen ziehen.";
+
+/* Statuszeile: Woerter fuer die laufende Anzeige */
+@chunk char StrWords[] = "  -  angeschlossen|  -  frei|Flexgleis: L\212nge |,  Radius |"
+                         "  -  zu eng!|  -  schlie\247t an|Ma\247: |Platte: ";
+
+@chunk char StrNoEnd[]    = "Es gibt kein offenes Gleisende dieser Spurweite. "
+                            "Bitte mit dem Werkzeug Gleis ins Blatt klicken.";
+@chunk char StrBadSize[]  = "Dieses Gleis ist zu lang oder zu kurz. M\232glich sind bis "
+                            "2,5 m und B\232gen bis 160 Grad.";
+@chunk char StrOvalShort[] = "F\237r ein Ausweichgleis bitte mindestens 3 Geraden je Seite w\212hlen.";
+@chunk char StrRescale[]  = "Soll der vorhandene Gleisplan auf den neuen Ma\247stab "
+                            "umgerechnet werden?\r\rJa: alles beh\212lt seine wirkliche Gr\232\247e "
+                            "und wird auf dem Blatt gr\232\247er oder kleiner.\r"
+                            "Nein: die Zeichnung bleibt, wie sie ist; nur Neues bekommt "
+                            "den neuen Ma\247stab.";
+
+/* Stueckliste */
+@chunk char StrList[] = "Gleise|Flexgleis Spur | m in | St\237cken|Strecke zusammen: |"
+                        "Noch keine Gleise.|Geb\212ude und Zubeh\232r|Pr\237fung|"
+                        " Verbindungen, | offene Gleisenden| fast geschlossene L\237cken|"
+                        "Kleinster Flexgleis-Radius: |  -  unter dem Mindestradius!";
+
+/* Steigungsrechner */
+@chunk char StrSlope[] = "Rampe: |  -  zu steil!|\rN\232tige Strecke: | cm\rGleiswendel: |"
+                         "\rUmdrehungen f\237r diese H\232he: ";
+
+/* Namen fuer Rueckgaengig */
+@chunk char UndoTrack[]  = "Gleis";
+@chunk char UndoOval[]   = "Oval";
+@chunk char UndoBoard[]  = "Platte";
+@chunk char UndoSymbol[] = "Geb\212ude";
+@chunk char UndoDim[]    = "Ma\247";
+@chunk char UndoList[]   = "St\237ckliste";
+
+/* Hinweise, wenn die Maus auf einem Werkzeug steht */
+@chunk char HelpTrack[]  = "Gleis einsetzen";
+@chunk char HelpFlex[]   = "Flexgleis ziehen";
+@chunk char HelpBoard[]  = "Anlagenplatte aufziehen";
+@chunk char HelpSymbol[] = "Geb\212ude und Landschaft einsetzen";
+@chunk char HelpDim[]    = "Ma\247 ziehen";
+@chunk char HelpTurn[]   = "Anderes Ende anschlie\247en: links/rechts, Spitze/Abzweig";
+@chunk char HelpAppend[] = "Gew\212hltes St\237ck an das letzte Gleis setzen";
+
+/* Namen fuer "Werkzeugleisten einrichten": Gruppen und ihre Teile */
+@chunk char GNTrack[]    = "Anlage: Gleis";
+@chunk char GNFlex[]     = "Anlage: Flexgleis";
+@chunk char GNBoard[]    = "Anlage: Platte";
+@chunk char GNSymbol[]   = "Anlage: Geb\212ude";
+@chunk char GNDim[]      = "Anlage: Ma\247";
+@chunk char GNList[]     = "Anlage: St\237ckliste";
+@chunk char GFTool[]     = "Werkzeug";
+@chunk char GFSystem[]   = "Spurweite";
+@chunk char GFChoose[]   = "Auswahlfenster";
+@chunk char GFTurn[]     = "Wenden";
+@chunk char GFAppend[]   = "Anf\237gen";
+@end StringsUI;
+
+/***********************************************************************
+ *              Leiste "Anlage"
+ ***********************************************************************
+ * Jedes Werkzeug ist eine eigene Steuerung (GPlanControlClass) mit einer
+ * eigenen Werkzeuggruppe, genau wie die Leisten von GeoDraw. Dadurch
+ * laesst sich jede Gruppe mit "Werkzeugleisten einrichten" einzeln in eine
+ * andere Leiste oder in den schwebenden Werkzeugkasten setzen, und die
+ * Leisten koennen zwischen den Gruppen umbrechen.
+ ***********************************************************************/
+@start PlanUI;
+
+@object GenInteractionClass GPPlanBar = {
+    GI_comp = @GPTrackTools, @GPFlexTools, @GPBoardTools, @GPSymbolTools,
+              @GPDimTools, @GPListTools;
+    HINT_TOOLBOX;
+    HINT_EXPAND_WIDTH_TO_FIT_PARENT;
+    HINT_ALLOW_CHILDREN_TO_WRAP;
+    HINT_ORIENT_CHILDREN_HORIZONTALLY;
+}
+@object GenToolGroupClass GPTrackTools = {
+    GTGI_controller = @GPTrackControl;
+    HINT_SAME_ORIENTATION_AS_PARENT; HINT_MINIMIZE_CHILD_SPACING;
+}
+@object GenToolGroupClass GPFlexTools = {
+    GTGI_controller = @GPFlexControl;
+    HINT_SAME_ORIENTATION_AS_PARENT; HINT_MINIMIZE_CHILD_SPACING;
+}
+@object GenToolGroupClass GPBoardTools = {
+    GTGI_controller = @GPBoardControl;
+    HINT_SAME_ORIENTATION_AS_PARENT; HINT_MINIMIZE_CHILD_SPACING;
+}
+@object GenToolGroupClass GPSymbolTools = {
+    GTGI_controller = @GPSymbolControl;
+    HINT_SAME_ORIENTATION_AS_PARENT; HINT_MINIMIZE_CHILD_SPACING;
+}
+@object GenToolGroupClass GPDimTools = {
+    GTGI_controller = @GPDimControl;
+    HINT_SAME_ORIENTATION_AS_PARENT; HINT_MINIMIZE_CHILD_SPACING;
+}
+@object GenToolGroupClass GPListTools = {
+    GTGI_controller = @GPListControl;
+    HINT_SAME_ORIENTATION_AS_PARENT; HINT_MINIMIZE_CHILD_SPACING;
+}
+
+/* die Steuerungen selbst; sie haben nur Werkzeuge, kein Menue */
+@object GenInteractionClass GPControls = {
+    GI_comp = @GPTrackControl, @GPFlexControl, @GPBoardControl,
+              @GPSymbolControl, @GPDimControl, @GPListControl;
+}
+@object GPlanControlClass GPTrackControl = { GPCI_tool = T_TRACK; }
+@object GPlanControlClass GPFlexControl = { GPCI_tool = T_FLEX; }
+@object GPlanControlClass GPBoardControl = { GPCI_tool = T_BOARD; }
+@object GPlanControlClass GPSymbolControl = { GPCI_tool = T_SYMBOL; }
+@object GPlanControlClass GPDimControl = { GPCI_tool = T_DIM; }
+@object GPlanControlClass GPListControl = { GPCI_tool = T_LIST; }
+
+@end PlanUI;
+
+/* Bausteine der Werkzeuggruppen. GEOS kopiert sie fuer jede Leiste, in der
+ * die Gruppe steht; darum ist jede ein eigener Block und am Anfang nicht
+ * benutzbar. Die aufklappende Liste zeigt immer die aktuelle Wahl. */
+
+@start TrackToolUI, notDetachable;
+@object GenItemGroupClass GTTrackTool = {
+    GI_states = @default & ~GS_USABLE;
+    GI_comp = @GTTrackItem;
+    GIGI_behaviorType = GIGBT_EXCLUSIVE_NONE;   /* nochmal klicken = aus */
+    GIGI_destination = process;
+    GIGI_applyMsg = MSG_GP_SET_TOOL;
+    HINT_ITEM_GROUP_TOOLBOX_STYLE;
+}
+@object GenItemClass GTTrackItem = {
+    GI_visMoniker = list { @GToolTrackMoniker };
+    GII_identifier = T_TRACK;
+    ATTR_GEN_FOCUS_HELP = @HelpTrack;
+}
+@object GenItemGroupClass GTTrackSystem = {
+    GI_states = @default & ~GS_USABLE;
+    GI_comp = @GTS0, @GTS1, @GTS2, @GTS3, @GTS4, @GTS5, @GTS6, @GTS7,
+              @GTS8, @GTS9, @GTS10, @GTS11, @GTS12;
+    GIGI_selection = DEF_SYSTEM;
+    GIGI_destination = process;
+    GIGI_applyMsg = MSG_GP_SET_SYSTEM;
+    HINT_ITEM_GROUP_MINIMIZE_SIZE;
+    HINT_ITEM_GROUP_DISPLAY_CURRENT_SELECTION;
+}
+@object GenItemClass GTS0 = { GI_visMoniker = "Z  M\212rklin mini-club"; GII_identifier = 0; }
+@object GenItemClass GTS1 = { GI_visMoniker = "N  Fleischmann piccolo"; GII_identifier = 1; }
+@object GenItemClass GTS2 = { GI_visMoniker = "TT  Tillig Modellgleis"; GII_identifier = 2; }
+@object GenItemClass GTS3 = { GI_visMoniker = "H0  M\212rklin C-Gleis"; GII_identifier = 3; }
+@object GenItemClass GTS4 = { GI_visMoniker = "H0  M\212rklin K-Gleis"; GII_identifier = 4; }
+@object GenItemClass GTS5 = { GI_visMoniker = "H0  Piko A-Gleis"; GII_identifier = 5; }
+@object GenItemClass GTS6 = { GI_visMoniker = "H0  Roco Line"; GII_identifier = 6; }
+@object GenItemClass GTS7 = { GI_visMoniker = "H0e  Roco/Tillig"; GII_identifier = 7; }
+@object GenItemClass GTS8 = { GI_visMoniker = "H0m  Tillig"; GII_identifier = 8; }
+@object GenItemClass GTS9 = { GI_visMoniker = "S  freie Ma\247e"; GII_identifier = 9; }
+@object GenItemClass GTS10 = { GI_visMoniker = "0  Lenz"; GII_identifier = 10; }
+@object GenItemClass GTS11 = { GI_visMoniker = "1  M\212rklin"; GII_identifier = 11; }
+@object GenItemClass GTS12 = { GI_visMoniker = "G  Piko"; GII_identifier = 12; }
+@object GenTriggerClass GTTrackButton = {
+    GI_states = @default & ~GS_USABLE;
+    GI_visMoniker = "Gleise...";
+    GTI_destination = process;
+    GTI_actionMsg = MSG_GP_OPEN_TRACK;
+}
+@object GenTriggerClass GTTrackTurn = {
+    GI_states = @default & ~GS_USABLE;
+    GI_visMoniker = list { @GToolTurnMoniker };
+    GTI_destination = process;
+    GTI_actionMsg = MSG_GP_TURN;
+    ATTR_GEN_FOCUS_HELP = @HelpTurn;
+}
+@object GenTriggerClass GTTrackAppend = {
+    GI_states = @default & ~GS_USABLE;
+    GI_visMoniker = list { @GToolAppendMoniker };
+    GTI_destination = process;
+    GTI_actionMsg = MSG_GP_APPEND;
+    ATTR_GEN_FOCUS_HELP = @HelpAppend;
+}
+@end TrackToolUI;
+
+@start FlexToolUI, notDetachable;
+@object GenItemGroupClass GTFlexTool = {
+    GI_states = @default & ~GS_USABLE;
+    GI_comp = @GTFlexItem;
+    GIGI_behaviorType = GIGBT_EXCLUSIVE_NONE;   /* nochmal klicken = aus */
+    GIGI_destination = process;
+    GIGI_applyMsg = MSG_GP_SET_TOOL;
+    HINT_ITEM_GROUP_TOOLBOX_STYLE;
+}
+@object GenItemClass GTFlexItem = {
+    GI_visMoniker = list { @GToolFlexMoniker };
+    GII_identifier = T_FLEX;
+    ATTR_GEN_FOCUS_HELP = @HelpFlex;
+}
+@end FlexToolUI;
+
+@start BoardToolUI, notDetachable;
+@object GenItemGroupClass GTBoardTool = {
+    GI_states = @default & ~GS_USABLE;
+    GI_comp = @GTBoardItem;
+    GIGI_behaviorType = GIGBT_EXCLUSIVE_NONE;   /* nochmal klicken = aus */
+    GIGI_destination = process;
+    GIGI_applyMsg = MSG_GP_SET_TOOL;
+    HINT_ITEM_GROUP_TOOLBOX_STYLE;
+}
+@object GenItemClass GTBoardItem = {
+    GI_visMoniker = list { @GToolBoardMoniker };
+    GII_identifier = T_BOARD;
+    ATTR_GEN_FOCUS_HELP = @HelpBoard;
+}
+@end BoardToolUI;
+
+@start SymbolToolUI, notDetachable;
+@object GenItemGroupClass GTSymbolTool = {
+    GI_states = @default & ~GS_USABLE;
+    GI_comp = @GTSymbolItem;
+    GIGI_behaviorType = GIGBT_EXCLUSIVE_NONE;   /* nochmal klicken = aus */
+    GIGI_destination = process;
+    GIGI_applyMsg = MSG_GP_SET_TOOL;
+    HINT_ITEM_GROUP_TOOLBOX_STYLE;
+}
+@object GenItemClass GTSymbolItem = {
+    GI_visMoniker = list { @GToolSymbolMoniker };
+    GII_identifier = T_SYMBOL;
+    ATTR_GEN_FOCUS_HELP = @HelpSymbol;
+}
+@object GenTriggerClass GTSymbolButton = {
+    GI_states = @default & ~GS_USABLE;
+    GI_visMoniker = "Geb\212ude...";
+    GTI_destination = process;
+    GTI_actionMsg = MSG_GP_OPEN_SYM;
+}
+@end SymbolToolUI;
+
+@start DimToolUI, notDetachable;
+@object GenItemGroupClass GTDimTool = {
+    GI_states = @default & ~GS_USABLE;
+    GI_comp = @GTDimItem;
+    GIGI_behaviorType = GIGBT_EXCLUSIVE_NONE;   /* nochmal klicken = aus */
+    GIGI_destination = process;
+    GIGI_applyMsg = MSG_GP_SET_TOOL;
+    HINT_ITEM_GROUP_TOOLBOX_STYLE;
+}
+@object GenItemClass GTDimItem = {
+    GI_visMoniker = list { @GToolDimMoniker };
+    GII_identifier = T_DIM;
+    ATTR_GEN_FOCUS_HELP = @HelpDim;
+}
+@end DimToolUI;
+
+@start ListToolUI, notDetachable;
+@object GenTriggerClass GTListButton = {
+    GI_states = @default & ~GS_USABLE;
+    GI_visMoniker = "St\237ckliste...";
+    GTI_destination = process;
+    GTI_actionMsg = MSG_GP_OPEN_LIST;
+}
+@end ListToolUI;
+
+@start PlanUI;
+
+/* Statuszeile: Erklaerung des Werkzeugs, beim Ziehen die Masse */
+@object GenInteractionClass GPStatusLine = {
+    GI_comp = @GPStatus;
+    HINT_EXPAND_WIDTH_TO_FIT_PARENT;
+    HINT_LEFT_JUSTIFY_CHILDREN;
+}
+@object GenGlyphClass GPStatus = {
+    GI_visMoniker = " ";
+    HINT_EXPAND_WIDTH_TO_FIT_PARENT;
+}
+
+/***********************************************************************
+ *              Menue "Anlage"
+ ***********************************************************************/
+@object GenInteractionClass GPPlanMenu = {
+    GI_visMoniker = 'n', "Anlage";
+    GI_comp = @GPToolMenu, @GPSysMenu, @GPTrackGroup, @GPExactGroup,
+              @GPSettingGroup, @GPOptGroup;
+    GII_visibility = GIV_POPUP;
+}
+/* dieselben Werkzeuge wie in der Leiste, mit Namen */
+@object GenInteractionClass GPToolMenu = {
+    GI_visMoniker = 'W', "Werkzeug";
+    GI_comp = @GPToolList2;
+    GII_visibility = GIV_POPUP;
+}
+@object GenItemGroupClass GPToolList2 = {
+    GI_comp = @GPM1, @GPM2, @GPM3, @GPM4, @GPM5;
+    GIGI_behaviorType = GIGBT_EXCLUSIVE_NONE;
+    GIGI_destination = process;
+    GIGI_applyMsg = MSG_GP_SET_TOOL;
+}
+@object GenItemClass GPM1 = { GI_visMoniker = 'G', "Gleis"; GII_identifier = T_TRACK; }
+@object GenItemClass GPM2 = { GI_visMoniker = 'F', "Flexgleis"; GII_identifier = T_FLEX; }
+@object GenItemClass GPM3 = { GI_visMoniker = 'P', "Platte"; GII_identifier = T_BOARD; }
+@object GenItemClass GPM4 = { GI_visMoniker = 'b', "Geb\212ude"; GII_identifier = T_SYMBOL; }
+@object GenItemClass GPM5 = { GI_visMoniker = 'M', "Ma\247"; GII_identifier = T_DIM; }
+
+/* Spurweite und Gleissystem; steht auch in der Leiste und im Fenster
+ * "Gleise". UseSystem() haelt alle drei Listen gleich. */
+@object GenInteractionClass GPSysMenu = {
+    GI_visMoniker = 'S', "Spurweite";
+    GI_comp = @GPSysList;
+    GII_visibility = GIV_POPUP;
+}
+@object GenItemGroupClass GPSysList = {
+    GI_comp = @GPZ0, @GPZ1, @GPZ2, @GPZ3, @GPZ4, @GPZ5, @GPZ6, @GPZ7,
+              @GPZ8, @GPZ9, @GPZ10, @GPZ11, @GPZ12;
+    GIGI_selection = DEF_SYSTEM;
+    GIGI_destination = process;
+    GIGI_applyMsg = MSG_GP_SET_SYSTEM;
+}
+@object GenItemClass GPZ0 = { GI_visMoniker = "Z  M\212rklin mini-club"; GII_identifier = 0; }
+@object GenItemClass GPZ1 = { GI_visMoniker = "N  Fleischmann piccolo"; GII_identifier = 1; }
+@object GenItemClass GPZ2 = { GI_visMoniker = "TT  Tillig Modellgleis"; GII_identifier = 2; }
+@object GenItemClass GPZ3 = { GI_visMoniker = "H0  M\212rklin C-Gleis"; GII_identifier = 3; }
+@object GenItemClass GPZ4 = { GI_visMoniker = "H0  M\212rklin K-Gleis"; GII_identifier = 4; }
+@object GenItemClass GPZ5 = { GI_visMoniker = "H0  Piko A-Gleis"; GII_identifier = 5; }
+@object GenItemClass GPZ6 = { GI_visMoniker = "H0  Roco Line"; GII_identifier = 6; }
+@object GenItemClass GPZ7 = { GI_visMoniker = "H0e  Roco/Tillig"; GII_identifier = 7; }
+@object GenItemClass GPZ8 = { GI_visMoniker = "H0m  Tillig"; GII_identifier = 8; }
+@object GenItemClass GPZ9 = { GI_visMoniker = "S  freie Ma\247e"; GII_identifier = 9; }
+@object GenItemClass GPZ10 = { GI_visMoniker = "0  Lenz"; GII_identifier = 10; }
+@object GenItemClass GPZ11 = { GI_visMoniker = "1  M\212rklin"; GII_identifier = 11; }
+@object GenItemClass GPZ12 = { GI_visMoniker = "G  Piko"; GII_identifier = 12; }
+
+@object GenInteractionClass GPTrackGroup = {
+    GI_comp = @GPTrackDialog, @GPTurn, @GPAppend, @GPExactDialog, @GPOvalDialog;
+    GII_visibility = GIV_SUB_GROUP;
+}
+@object GenTriggerClass GPTurn = {
+    GI_visMoniker = 'e', "Wenden";
+    GTI_destination = process;
+    GTI_actionMsg = MSG_GP_TURN;
+}
+@object GenTriggerClass GPAppend = {
+    GI_visMoniker = 'A', "Anf\237gen";
+    GTI_destination = process;
+    GTI_actionMsg = MSG_GP_APPEND;
+}
+@object GenInteractionClass GPExactGroup = {
+    GI_comp = @GPSymDialog, @GPBoardDialog, @GPListDialog, @GPSlopeDialog;
+    GII_visibility = GIV_SUB_GROUP;
+}
+@object GenInteractionClass GPSettingGroup = {
+    GI_comp = @GPScaleMenu, @GPGridMenu, @GPSnapMenu;
+    GII_visibility = GIV_SUB_GROUP;
+}
+
+/* Massstab der Zeichnung: 1:10 heisst, 10 cm Anlage sind 1 cm Papier */
+@object GenInteractionClass GPScaleMenu = {
+    GI_visMoniker = 'M', "Ma\247stab der Zeichnung";
+    GI_comp = @GPScaleList;
+    GII_visibility = GIV_POPUP;
+}
+@object GenItemGroupClass GPScaleList = {
+    GI_comp = @GPS1, @GPS2, @GPS5, @GPS10, @GPS15, @GPS20, @GPS25, @GPS50;
+    GIGI_selection = DEF_SCALE;
+    GIGI_destination = process;
+    GIGI_applyMsg = MSG_GP_SET_SCALE;
+}
+@object GenItemClass GPS1 = { GI_visMoniker = "1:1"; GII_identifier = 1; }
+@object GenItemClass GPS2 = { GI_visMoniker = "1:2"; GII_identifier = 2; }
+@object GenItemClass GPS5 = { GI_visMoniker = "1:5"; GII_identifier = 5; }
+@object GenItemClass GPS10 = { GI_visMoniker = "1:10"; GII_identifier = 10; }
+@object GenItemClass GPS15 = { GI_visMoniker = "1:15"; GII_identifier = 15; }
+@object GenItemClass GPS20 = { GI_visMoniker = "1:20"; GII_identifier = 20; }
+@object GenItemClass GPS25 = { GI_visMoniker = "1:25"; GII_identifier = 25; }
+@object GenItemClass GPS50 = { GI_visMoniker = "1:50"; GII_identifier = 50; }
+
+/* sichtbares Gitter in Massen der Anlage */
+@object GenInteractionClass GPGridMenu = {
+    GI_visMoniker = 'i', "Gitter";
+    GI_comp = @GPGridList;
+    GII_visibility = GIV_POPUP;
+}
+@object GenItemGroupClass GPGridList = {
+    GI_comp = @GPG0, @GPG10, @GPG50, @GPG100, @GPG250, @GPG500, @GPG1000;
+    GIGI_selection = 100;
+    GIGI_destination = process;
+    GIGI_applyMsg = MSG_GP_SET_GRID;
+}
+@object GenItemClass GPG0 = { GI_visMoniker = "kein Gitter"; GII_identifier = 0; }
+@object GenItemClass GPG10 = { GI_visMoniker = "1 cm"; GII_identifier = 10; }
+@object GenItemClass GPG50 = { GI_visMoniker = "5 cm"; GII_identifier = 50; }
+@object GenItemClass GPG100 = { GI_visMoniker = "10 cm"; GII_identifier = 100; }
+@object GenItemClass GPG250 = { GI_visMoniker = "25 cm"; GII_identifier = 250; }
+@object GenItemClass GPG500 = { GI_visMoniker = "50 cm"; GII_identifier = 500; }
+@object GenItemClass GPG1000 = { GI_visMoniker = "1 m"; GII_identifier = 1000; }
+
+/* auf welche Vielfachen freie Lagen und Laengen einrasten */
+@object GenInteractionClass GPSnapMenu = {
+    GI_visMoniker = 'r', "Einrasten auf";
+    GI_comp = @GPSnapList;
+    GII_visibility = GIV_POPUP;
+}
+@object GenItemGroupClass GPSnapList = {
+    GI_comp = @GPR1, @GPR5, @GPR10, @GPR50, @GPR100;
+    GIGI_selection = 10;
+    GIGI_destination = process;
+    GIGI_applyMsg = MSG_GP_SET_SNAP;
+}
+@object GenItemClass GPR1 = { GI_visMoniker = "1 mm"; GII_identifier = 1; }
+@object GenItemClass GPR5 = { GI_visMoniker = "5 mm"; GII_identifier = 5; }
+@object GenItemClass GPR10 = { GI_visMoniker = "1 cm"; GII_identifier = 10; }
+@object GenItemClass GPR50 = { GI_visMoniker = "5 cm"; GII_identifier = 50; }
+@object GenItemClass GPR100 = { GI_visMoniker = "10 cm"; GII_identifier = 100; }
+
+@object GenInteractionClass GPOptGroup = {
+    GI_comp = @GPOptList;
+    GII_visibility = GIV_SUB_GROUP;
+}
+@object GenBooleanGroupClass GPOptList = {
+    GI_comp = @GPO1, @GPO2, @GPO3, @GPO4;
+    GBGI_selectedBooleans = OP_DEFAULT;
+    GBGI_destination = process;
+    GBGI_applyMsg = MSG_GP_SET_OPTS;
+}
+@object GenBooleanClass GPO1 = { GI_visMoniker = 'l', "An Gleisenden anschlie\247en"; GBI_identifier = OP_SNAP; }
+@object GenBooleanClass GPO2 = { GI_visMoniker = '1', "Freie Gleise in 15-Grad-Schritten"; GBI_identifier = OP_ANGLE; }
+@object GenBooleanClass GPO3 = { GI_visMoniker = 'k', "Artikelnummern anschreiben"; GBI_identifier = OP_LABEL; }
+@object GenBooleanClass GPO4 = { GI_visMoniker = 'F', "Farbige Geb\212ude"; GBI_identifier = OP_COLOR; }
+
+@end PlanUI;
+
+/***********************************************************************
+ *              Dialoge
+ ***********************************************************************/
+@start PlanDlgUI;
+
+/* Gleise: System und Stueck waehlen, dann ins Blatt klicken oder mit dem
+ * Knopf "Anfuegen" Stueck fuer Stueck weiterbauen. Das Fenster darf offen
+ * bleiben. */
+@object GenInteractionClass GPTrackDialog = {
+    GI_visMoniker = 'G', "Gleise";
+    GI_comp = @GPTSysBox, @GPTMain, @GPTNote, @GPTAppend, @GPTTurn;
+    GII_visibility = GIV_DIALOG;
+    GII_type = GIT_COMMAND;
+}
+@object GenInteractionClass GPTSysBox = {
+    GI_visMoniker = "Spurweite:";
+    GI_comp = @GPTSys;
+    HINT_PLACE_MONIKER_TO_LEFT;
+}
+@object GenItemGroupClass GPTSys = {
+    GI_comp = @GPU0, @GPU1, @GPU2, @GPU3, @GPU4, @GPU5, @GPU6, @GPU7,
+              @GPU8, @GPU9, @GPU10, @GPU11, @GPU12;
+    GIGI_selection = DEF_SYSTEM;
+    GIGI_destination = process;
+    GIGI_applyMsg = MSG_GP_SET_SYSTEM;
+    HINT_ITEM_GROUP_MINIMIZE_SIZE;
+    HINT_ITEM_GROUP_DISPLAY_CURRENT_SELECTION;
+}
+@object GenItemClass GPU0 = { GI_visMoniker = "Z  M\212rklin mini-club"; GII_identifier = 0; }
+@object GenItemClass GPU1 = { GI_visMoniker = "N  Fleischmann piccolo"; GII_identifier = 1; }
+@object GenItemClass GPU2 = { GI_visMoniker = "TT  Tillig Modellgleis"; GII_identifier = 2; }
+@object GenItemClass GPU3 = { GI_visMoniker = "H0  M\212rklin C-Gleis"; GII_identifier = 3; }
+@object GenItemClass GPU4 = { GI_visMoniker = "H0  M\212rklin K-Gleis"; GII_identifier = 4; }
+@object GenItemClass GPU5 = { GI_visMoniker = "H0  Piko A-Gleis"; GII_identifier = 5; }
+@object GenItemClass GPU6 = { GI_visMoniker = "H0  Roco Line"; GII_identifier = 6; }
+@object GenItemClass GPU7 = { GI_visMoniker = "H0e  Roco/Tillig"; GII_identifier = 7; }
+@object GenItemClass GPU8 = { GI_visMoniker = "H0m  Tillig"; GII_identifier = 8; }
+@object GenItemClass GPU9 = { GI_visMoniker = "S  freie Ma\247e"; GII_identifier = 9; }
+@object GenItemClass GPU10 = { GI_visMoniker = "0  Lenz"; GII_identifier = 10; }
+@object GenItemClass GPU11 = { GI_visMoniker = "1  M\212rklin"; GII_identifier = 11; }
+@object GenItemClass GPU12 = { GI_visMoniker = "G  Piko"; GII_identifier = 12; }
+@object GenInteractionClass GPTMain = {
+    GI_comp = @GPTList, @GPTView;
+    HINT_ORIENT_CHILDREN_HORIZONTALLY;
+}
+@object GenDynamicListClass GPTList = {
+    GIGI_selection = 0;
+    GIGI_destination = process;
+    GIGI_applyMsg = MSG_GP_SET_PIECE;
+    GDLI_queryMsg = MSG_GP_PIECE_QUERY;
+    HINT_ITEM_GROUP_SCROLLABLE;
+    HINT_FIXED_SIZE = { SST_AVG_CHAR_WIDTHS | 38, SST_LINES_OF_TEXT | 11, 11 };
+}
+@object GenViewClass GPTView = {
+    GVI_content = @GPTPreview;
+    GVI_attrs = @default & ~GVA_FOCUSABLE;
+    GVI_horizAttrs = @default | GVDA_NO_LARGER_THAN_CONTENT | GVDA_NO_SMALLER_THAN_CONTENT;
+    GVI_vertAttrs = @default | GVDA_NO_LARGER_THAN_CONTENT | GVDA_NO_SMALLER_THAN_CONTENT;
+    HINT_FIXED_SIZE = { SST_PIXELS | PREV_W, SST_PIXELS | PREV_H, 0 };
+}
+@object GenGlyphClass GPTNote = {
+    GI_visMoniker = "Am roten Punkt wird angeschlossen. Wenden wechselt das Ende.";
+}
+@object GenTriggerClass GPTAppend = {
+    GI_visMoniker = 'A', "Anf\237gen";
+    GTI_destination = process;
+    GTI_actionMsg = MSG_GP_APPEND;
+    HINT_SEEK_REPLY_BAR;
+    HINT_DEFAULT_DEFAULT_ACTION;
+}
+@object GenTriggerClass GPTTurn = {
+    GI_visMoniker = 'W', "Wenden";
+    GTI_destination = process;
+    GTI_actionMsg = MSG_GP_TURN;
+    HINT_SEEK_REPLY_BAR;
+}
+
+/* Gleis nach Mass: Flexgleis mit eingetippten Massen */
+@object GenInteractionClass GPExactDialog = {
+    GI_visMoniker = 'c', "Gleis nach Ma\247";
+    GI_comp = @GPXStr, @GPXCur;
+    GII_visibility = GIV_DIALOG;
+    GII_type = GIT_COMMAND;
+}
+@object GenInteractionClass GPXStr = {
+    GI_visMoniker = "Gerade";
+    GI_comp = @GPXLength, @GPXAddStr;
+    HINT_DRAW_IN_BOX;
+    HINT_ORIENT_CHILDREN_HORIZONTALLY;
+}
+@object GenValueClass GPXLength = {
+    GI_visMoniker = 'L', "L\212nge (mm):";
+    GVLI_minimum = MakeWWFixed(5);
+    GVLI_maximum = MakeWWFixed(2500);
+    GVLI_value = MakeWWFixed(100);
+    GVLI_increment = MakeWWFixed(1);
+    GVLI_displayFormat = GVDF_DECIMAL;
+}
+@object GenTriggerClass GPXAddStr = {
+    GI_visMoniker = 'G', "Gerade anf\237gen";
+    GTI_destination = process;
+    GTI_actionMsg = MSG_GP_CUSTOM_STR;
+}
+@object GenInteractionClass GPXCur = {
+    GI_visMoniker = "Bogen";
+    GI_comp = @GPXRadius, @GPXAngle, @GPXDir, @GPXAddCur;
+    HINT_DRAW_IN_BOX;
+}
+@object GenValueClass GPXRadius = {
+    GI_visMoniker = 'R', "Radius (mm):";
+    GVLI_minimum = MakeWWFixed(20);
+    GVLI_maximum = MakeWWFixed(10000);
+    GVLI_value = MakeWWFixed(500);
+    GVLI_increment = MakeWWFixed(10);
+    GVLI_displayFormat = GVDF_DECIMAL;
+}
+@object GenValueClass GPXAngle = {
+    GI_visMoniker = 'W', "Winkel (Grad):";
+    GVLI_minimum = MakeWWFixed(1);
+    GVLI_maximum = MakeWWFixed(160);
+    GVLI_value = MakeWWFixed(30);
+    GVLI_increment = MakeWWFixed(5);
+    GVLI_displayFormat = GVDF_DECIMAL;
+}
+@object GenItemGroupClass GPXDir = {
+    GI_comp = @GPXD0, @GPXD1;
+    GIGI_selection = 1;
+    HINT_ORIENT_CHILDREN_HORIZONTALLY;
+}
+@object GenItemClass GPXD0 = { GI_visMoniker = 'l', "links";  GII_identifier = 0; }
+@object GenItemClass GPXD1 = { GI_visMoniker = 'r', "rechts"; GII_identifier = 1; }
+@object GenTriggerClass GPXAddCur = {
+    GI_visMoniker = 'B', "Bogen anf\237gen";
+    GTI_destination = process;
+    GTI_actionMsg = MSG_GP_CUSTOM_CUR;
+}
+
+/* Kreis oder Oval als Anfang einer Anlage */
+@object GenInteractionClass GPOvalDialog = {
+    GI_visMoniker = 'O', "Oval einsetzen";
+    GI_comp = @GPOStraights, @GPOSiding, @GPONote, @GPOOk;
+    GII_visibility = GIV_DIALOG;
+    GII_type = GIT_COMMAND;
+}
+@object GenValueClass GPOStraights = {
+    GI_visMoniker = 'G', "Geraden je Seite (0 = Kreis):";
+    GVLI_minimum = MakeWWFixed(0);
+    GVLI_maximum = MakeWWFixed(20);
+    GVLI_value = MakeWWFixed(4);
+    GVLI_increment = MakeWWFixed(1);
+}
+@object GenItemGroupClass GPOSiding = {
+    GI_comp = @GPOS0, @GPOS1;
+    GIGI_selection = 0;
+}
+@object GenItemClass GPOS0 = { GI_visMoniker = 'e', "eingleisig"; GII_identifier = 0; }
+@object GenItemClass GPOS1 = { GI_visMoniker = 'm', "mit Ausweichgleis"; GII_identifier = 1; }
+@object GenGlyphClass GPONote = {
+    GI_visMoniker = "Spurweite und Bogen kommen aus dem Fenster Gleise.";
+}
+@object GenTriggerClass GPOOk = {
+    GI_visMoniker = 's', "Oval einsetzen";
+    GTI_destination = process;
+    GTI_actionMsg = MSG_GP_OVAL;
+    HINT_SEEK_REPLY_BAR;
+    HINT_DEFAULT_DEFAULT_ACTION;
+}
+
+/* Platte nach Mass */
+@object GenInteractionClass GPBoardDialog = {
+    GI_visMoniker = 'P', "Platte nach Ma\247";
+    GI_comp = @GPBWidth, @GPBDepth, @GPBOk;
+    GII_visibility = GIV_DIALOG;
+    GII_type = GIT_COMMAND;
+    HINT_CENTER_CHILDREN_ON_MONIKERS;
+}
+@object GenValueClass GPBWidth = {
+    GI_visMoniker = 'B', "Breite (cm):";
+    GVLI_minimum = MakeWWFixed(5);
+    GVLI_maximum = MakeWWFixed(1100);
+    GVLI_value = MakeWWFixed(200);
+    GVLI_increment = MakeWWFixed(10);
+}
+@object GenValueClass GPBDepth = {
+    GI_visMoniker = 'T', "Tiefe (cm):";
+    GVLI_minimum = MakeWWFixed(5);
+    GVLI_maximum = MakeWWFixed(1100);
+    GVLI_value = MakeWWFixed(100);
+    GVLI_increment = MakeWWFixed(10);
+}
+@object GenTriggerClass GPBOk = {
+    GI_visMoniker = 'e', "Platte einsetzen";
+    GTI_destination = process;
+    GTI_actionMsg = MSG_GP_BOARD_APPLY;
+    HINT_SEEK_REPLY_BAR;
+    HINT_DEFAULT_DEFAULT_ACTION;
+}
+
+/* Gebaeude und Landschaft: Gruppe und Stueck waehlen, Groesse anpassen,
+ * dann ins Blatt klicken. Das Fenster darf offen bleiben. */
+@object GenInteractionClass GPSymDialog = {
+    GI_visMoniker = 'b', "Geb\212ude und Landschaft";
+    GI_comp = @GPYCatBox, @GPYMain, @GPYNote;
+    GII_visibility = GIV_DIALOG;
+    GII_type = GIT_COMMAND;
+}
+@object GenInteractionClass GPYCatBox = {
+    GI_visMoniker = "Gruppe:";
+    GI_comp = @GPYCat;
+    HINT_PLACE_MONIKER_TO_LEFT;
+}
+@object GenItemGroupClass GPYCat = {
+    GI_comp = @GPC0, @GPC1, @GPC2, @GPC3, @GPC4, @GPC5;
+    GIGI_selection = 0;
+    GIGI_destination = process;
+    GIGI_applyMsg = MSG_GP_SET_CATEGORY;
+    HINT_ITEM_GROUP_MINIMIZE_SIZE;
+    HINT_ITEM_GROUP_DISPLAY_CURRENT_SELECTION;
+}
+@object GenItemClass GPC0 = { GI_visMoniker = "Bahnhof und Bahnbetrieb"; GII_identifier = 0; }
+@object GenItemClass GPC1 = { GI_visMoniker = "H\212user"; GII_identifier = 1; }
+@object GenItemClass GPC2 = { GI_visMoniker = "Landschaft"; GII_identifier = 2; }
+@object GenItemClass GPC3 = { GI_visMoniker = "Stra\247en"; GII_identifier = 3; }
+@object GenItemClass GPC4 = { GI_visMoniker = "Z\237ge"; GII_identifier = 4; }
+@object GenItemClass GPC5 = { GI_visMoniker = "Technik und Raum"; GII_identifier = 5; }
+@object GenInteractionClass GPYMain = {
+    GI_comp = @GPYList, @GPYRight;
+    HINT_ORIENT_CHILDREN_HORIZONTALLY;
+}
+@object GenDynamicListClass GPYList = {
+    GIGI_selection = 0;
+    GIGI_destination = process;
+    GIGI_applyMsg = MSG_GP_SET_SYMBOL;
+    GDLI_queryMsg = MSG_GP_SYM_QUERY;
+    HINT_ITEM_GROUP_SCROLLABLE;
+    HINT_FIXED_SIZE = { SST_AVG_CHAR_WIDTHS | 26, SST_LINES_OF_TEXT | 11, 11 };
+}
+@object GenInteractionClass GPYRight = {
+    GI_comp = @GPYView, @GPYWidth, @GPYDepth, @GPYRot;
+    HINT_ORIENT_CHILDREN_VERTICALLY;
+}
+@object GenViewClass GPYView = {
+    GVI_content = @GPYPreview;
+    GVI_attrs = @default & ~GVA_FOCUSABLE;
+    GVI_horizAttrs = @default | GVDA_NO_LARGER_THAN_CONTENT | GVDA_NO_SMALLER_THAN_CONTENT;
+    GVI_vertAttrs = @default | GVDA_NO_LARGER_THAN_CONTENT | GVDA_NO_SMALLER_THAN_CONTENT;
+    HINT_FIXED_SIZE = { SST_PIXELS | PREV_W, SST_PIXELS | PREV_H, 0 };
+}
+@object GenValueClass GPYWidth = {
+    GI_visMoniker = 'L', "L\212nge (mm):";
+    GVLI_minimum = MakeWWFixed(1);
+    GVLI_maximum = MakeWWFixed(9000);
+    GVLI_value = MakeWWFixed(100);
+    GVLI_increment = MakeWWFixed(5);
+    GVLI_destination = process;
+    GVLI_applyMsg = MSG_GP_SET_SYM_W;
+}
+@object GenValueClass GPYDepth = {
+    GI_visMoniker = 'B', "Breite (mm):";
+    GVLI_minimum = MakeWWFixed(1);
+    GVLI_maximum = MakeWWFixed(9000);
+    GVLI_value = MakeWWFixed(100);
+    GVLI_increment = MakeWWFixed(5);
+    GVLI_destination = process;
+    GVLI_applyMsg = MSG_GP_SET_SYM_H;
+}
+@object GenValueClass GPYRot = {
+    GI_visMoniker = 'D', "Drehung (Grad):";
+    GVLI_minimum = MakeWWFixed(0);
+    GVLI_maximum = MakeWWFixed(359);
+    GVLI_value = MakeWWFixed(0);
+    GVLI_increment = MakeWWFixed(15);
+    GVLI_destination = process;
+    GVLI_applyMsg = MSG_GP_SET_ROT;
+}
+@object GenGlyphClass GPYNote = {
+    GI_visMoniker = "Gr\232\247e passend zur Spurweite. St\237ck w\212hlen, dann ins Blatt klicken.";
+}
+
+/* Stueckliste und Pruefung */
+@object GenInteractionClass GPListDialog = {
+    GI_visMoniker = 't', "St\237ckliste und Pr\237fung";
+    GI_comp = @GPIText, @GPIMinR, @GPIUpdate, @GPIInsert;
+    GII_visibility = GIV_DIALOG;
+    GII_type = GIT_COMMAND;
+}
+@chunk char GPIStart[] = "Bitte auf Berechnen klicken.";
+@object GenTextClass GPIText = {
+    GTXI_text = @GPIStart;
+    GI_attrs = @default | GA_READ_ONLY;
+    GTXI_attrs = @default | GTA_INIT_SCROLLING;
+    HINT_FIXED_SIZE = { SST_AVG_CHAR_WIDTHS | 46, SST_LINES_OF_TEXT | 14, 0 };
+}
+@object GenValueClass GPIMinR = {
+    GI_visMoniker = 'M', "Mindestradius f\237r Flexgleis (mm):";
+    GVLI_minimum = MakeWWFixed(0);
+    GVLI_maximum = MakeWWFixed(9000);
+    GVLI_value = MakeWWFixed(358);
+    GVLI_increment = MakeWWFixed(10);
+    GVLI_destination = process;
+    GVLI_applyMsg = MSG_GP_SET_MINR;
+}
+@object GenTriggerClass GPIUpdate = {
+    GI_visMoniker = 'B', "Berechnen";
+    GTI_destination = process;
+    GTI_actionMsg = MSG_GP_LIST_UPDATE;
+    HINT_SEEK_REPLY_BAR;
+    HINT_DEFAULT_DEFAULT_ACTION;
+}
+@object GenTriggerClass GPIInsert = {
+    GI_visMoniker = 'e', "Ins Blatt einsetzen";
+    GTI_destination = process;
+    GTI_actionMsg = MSG_GP_LIST_INSERT;
+    HINT_SEEK_REPLY_BAR;
+}
+
+/* Steigung einer Rampe und einer Gleiswendel */
+@object GenInteractionClass GPSlopeDialog = {
+    GI_visMoniker = 'u', "Steigung berechnen";
+    GI_comp = @GPSLen, @GPSHeight, @GPSLimit, @GPSRadius, @GPSStep, @GPSResult, @GPSOk;
+    GII_visibility = GIV_DIALOG;
+    GII_type = GIT_COMMAND;
+}
+@object GenValueClass GPSLen = {
+    GI_visMoniker = 'S', "Rampe: Strecke (cm):";
+    GVLI_minimum = MakeWWFixed(1);
+    GVLI_maximum = MakeWWFixed(5000);
+    GVLI_value = MakeWWFixed(300);
+    GVLI_increment = MakeWWFixed(10);
+}
+@object GenValueClass GPSHeight = {
+    GI_visMoniker = 'H', "Rampe: H\232he (mm):";
+    GVLI_minimum = MakeWWFixed(1);
+    GVLI_maximum = MakeWWFixed(2000);
+    GVLI_value = MakeWWFixed(90);
+    GVLI_increment = MakeWWFixed(5);
+}
+@object GenValueClass GPSLimit = {
+    GI_visMoniker = 'r', "Gr\232\247te erlaubte Steigung (%):";
+    GVLI_minimum = MakeWWFixed(0.5);
+    GVLI_maximum = MakeWWFixed(10);
+    GVLI_value = MakeWWFixed(3);
+    GVLI_increment = MakeWWFixed(0.5);
+    GVLI_displayFormat = GVDF_DECIMAL;
+}
+@object GenValueClass GPSRadius = {
+    GI_visMoniker = 'R', "Gleiswendel: Radius (mm):";
+    GVLI_minimum = MakeWWFixed(50);
+    GVLI_maximum = MakeWWFixed(5000);
+    GVLI_value = MakeWWFixed(500);
+    GVLI_increment = MakeWWFixed(10);
+}
+@object GenValueClass GPSStep = {
+    GI_visMoniker = 'G', "Gleiswendel: H\232he je Umdrehung (mm):";
+    GVLI_minimum = MakeWWFixed(10);
+    GVLI_maximum = MakeWWFixed(500);
+    GVLI_value = MakeWWFixed(90);
+    GVLI_increment = MakeWWFixed(5);
+}
+@chunk char GPSStart[] = " ";
+@object GenTextClass GPSResult = {
+    GTXI_text = @GPSStart;
+    GI_attrs = @default | GA_READ_ONLY;
+    HINT_FIXED_SIZE = { SST_AVG_CHAR_WIDTHS | 46, SST_LINES_OF_TEXT | 4, 0 };
+}
+@object GenTriggerClass GPSOk = {
+    GI_visMoniker = 'B', "Berechnen";
+    GTI_destination = process;
+    GTI_actionMsg = MSG_GP_SLOPE;
+    HINT_SEEK_REPLY_BAR;
+    HINT_DEFAULT_DEFAULT_ACTION;
+}
+
+@end PlanDlgUI;
+
+/* Vorschaubilder der beiden Auswahlfenster */
+@start PrevUI;
+@object GPrevClass GPTPreview = { GVI_track = TRUE; }
+@object GPrevClass GPYPreview = {}
+@end PrevUI;

@@ -1,0 +1,168 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Modelleisenbahn 1.0 fuer FreeGEOS
+ *  DATEI:     gliste.goh  -  Stueckliste, Pruefung, Massstab umrechnen
+ *
+ *  SPDX-License-Identifier: Apache-2.0
+ *  2026 (c) Johannes Moeller, Syhra
+ *
+ ***********************************************************************/
+
+#pragma code_seg("ListCode")
+
+/***********************************************************************
+ *              BuildList
+ ***********************************************************************
+ * ZWECK:       Stueckliste als Text zusammenstellen: Gleise je System mit
+ *              Artikelnummer, Flexgleis, Gebaeude und Zubehoer, dazu eine
+ *              kurze Pruefung des Gleisplans.
+ * PARAMETER:   out   Puffer
+ *              max   Groesse des Puffers
+ * VORGEHEN:    CollectEnds() zaehlt alles; hier wird es nur aufgeschrieben.
+ *              Zeilen, die nicht mehr in den Puffer passen, fallen weg.
+ ***********************************************************************/
+#define ROOM(n)     (p - out <= (int) (max - (n)))  /* noch n Zeichen Platz? */
+
+/* "  12 x " am Zeilenanfang */
+static char * _near
+PutCount(char *p, word n)
+{
+    p = PutS(p, "  ");
+    p = PutN(p, n, 1);
+    return PutS(p, " x ");
+}
+
+/* Lagen, an denen zwei offene Enden sich fast treffen (bis 15 mm) */
+static word _near
+CountGaps(void)
+{
+    WWFixedAsDWord tol = PtFromMm(15);
+    word i, k, n = 0;
+
+    for (i = 0; i < nEnds; i++)
+        for (k = i + 1; k < nEnds; k++)
+            if (ends[i].gauge == ends[k].gauge &&
+                AbsW(ends[i].p.x - ends[k].p.x) <= tol &&
+                AbsW(ends[i].p.y - ends[k].p.y) <= tol &&
+                (sdword) Dot(&ends[i].d, &ends[k].d) < 0) n++;
+    return n;
+}
+
+static void
+BuildList(char *out, word max)
+{
+    char  *p = out;
+    word   s, i, n = 0;
+    Boolean any;
+
+    CollectEnds();
+    p = PutField(p, @StrList, 0);               /* "Gleise" */
+    p = PutS(p, "\r");
+    for (s = 0; s < NSYSTEM; s++) {
+        any = FALSE;
+        for (i = 0; i < systems[s].count; i++) {
+            if (!pieceCount[s][i] || !ROOM(300)) continue;
+            if (!any) {                         /* Zwischentitel */
+                p = PutField(p, @StrSystems, s);
+                p = PutS(p, "\r");
+                any = TRUE;
+            }
+            p = PutCount(p, pieceCount[s][i]);
+            p = PutPiece(p, s, i);
+            p = PutS(p, "\r");
+            n++;
+        }
+    }
+    for (i = 0; i < sizeof(gauges) / sizeof(gauges[0]); i++) {
+        if (!flexCount[i] || !ROOM(300)) continue;
+        p = PutField(p, @StrList, 1);           /* "Flexgleis Spur " */
+        p = PutField(p, @StrGauges, i);
+        p = PutS(p, ": ");
+        p = PutM(p, flexLen[i]);
+        p = PutField(p, @StrList, 2);           /* " m in " */
+        p = PutN(p, flexCount[i], 1);
+        p = PutField(p, @StrList, 3);           /* " Stuecken" */
+        p = PutS(p, "\r");
+        n++;
+    }
+    if (n) {
+        p = PutField(p, @StrList, 4);           /* "Strecke zusammen: " */
+        p = PutM(p, trackLen);
+        p = PutS(p, " m\r");
+    } else {
+        p = PutField(p, @StrList, 5);           /* "Noch keine Gleise." */
+        p = PutS(p, "\r");
+    }
+
+    any = FALSE;
+    for (i = 0; i < NSYM; i++) {
+        if (!symCount[i] || !ROOM(250)) continue;
+        if (!any) {
+            p = PutS(p, "\r");
+            p = PutField(p, @StrList, 6);       /* "Gebaeude und Zubehoer" */
+            p = PutS(p, "\r");
+            any = TRUE;
+        }
+        p = PutCount(p, symCount[i]);
+        p = PutField(p, @StrSyms, i);
+        p = PutS(p, "\r");
+    }
+    if (!n) return;
+
+    p = PutS(p, "\r");
+    p = PutField(p, @StrList, 7);               /* "Pruefung" */
+    p = PutS(p, "\r  ");
+    p = PutN(p, nJoints, 1);
+    p = PutField(p, @StrList, 8);               /* " Verbindungen, " */
+    p = PutN(p, nEnds, 1);
+    p = PutField(p, @StrList, 9);               /* " offene Gleisenden" */
+    n = CountGaps();
+    if (n) {
+        p = PutS(p, "\r  ");
+        p = PutN(p, n, 1);
+        p = PutField(p, @StrList, 10);          /* " fast geschlossene Luecken" */
+    }
+    if (flexMinR != 0xffff) {
+        p = PutS(p, "\r  ");
+        p = PutField(p, @StrList, 11);          /* "Kleinster Flexgleis-Radius: " */
+        p = PutN(p, flexMinR, 1);
+        p = PutS(p, " mm");
+        if (flexMinR < minR) p = PutField(p, @StrList, 12);
+    }
+}
+
+/***********************************************************************
+ *              RescaleAll
+ ***********************************************************************
+ * ZWECK:       Den vorhandenen Gleisplan auf einen neuen Massstab
+ *              bringen: 1:20 -> 1:10 macht alles auf dem Blatt doppelt
+ *              so gross.
+ * PARAMETER:   from, to  alter und neuer Massstab
+ * VORGEHEN:    Mitte jedes Objekts und seine Groesse mal from/to. Texte
+ *              behalten ihre Schrift und werden nur verschoben.
+ ***********************************************************************/
+static void
+RescaleAll(word from, word to)
+{
+    GrObjAnchoredScaleData sd;
+    FPt c;
+    WWFixedAsDWord f = GrUDivWWFixed(MakeWWFixed(from), MakeWWFixed(to));
+    optr o;
+
+    Deselect();
+    @call process::MSG_GEN_PROCESS_UNDO_IGNORE_ACTIONS(FALSE);
+    WW(sd.GOASD_scale.GOSD_xScale) = f;
+    WW(sd.GOASD_scale.GOSD_yScale) = f;
+    sd.GOASD_scaleAnchor = HANDLE_CENTER;
+    for (o = FirstChild(gBody, FALSE); o; o = NextChild(o)) {
+        GetCenter(o, &c);
+        c.x = GrMulWWFixed(c.x, f);
+        c.y = GrMulWWFixed(c.y, f);
+        if (!IsClass(o, (ClassStruct *) &TextGuardianClass))
+            @call o::MSG_GO_SCALE(&sd);
+        SetCenter(o, &c);
+    }
+    @call process::MSG_GEN_PROCESS_UNDO_ACCEPT_ACTIONS();
+}
+
+#pragma code_seg()

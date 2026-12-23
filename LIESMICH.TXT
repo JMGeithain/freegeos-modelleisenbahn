@@ -1,0 +1,38 @@
+MODELLEISENBAHN 1.0 FÜR FREEGEOS
+================================
+
+Gleispläne für die Modelleisenbahn entwerfen: Spur Z, N, TT, H0, H0e,
+H0m, S, 0, 1 und G. Enthält die Werkzeuge, Menüs und Leisten von
+GeoDraw und dazu das Menü und die Leiste "Anlage".
+
+INSTALLATION
+  MOBAHN.GEO (oder MOBAHNEC.GEO für das Fehlerprüf-System) in den
+  Ordner WORLD der FreeGEOS-Installation kopieren.
+  Diese Fassung ist noch nicht im laufenden System erprobt. Bitte
+  zuerst mit MOBAHNEC.GEO ausprobieren.
+
+SCHRITT FÜR SCHRITT
+  1. Spurweite in der Leiste wählen.
+  2. Platte: Anlagenplatte aufziehen, oder Platte nach Maß.
+  3. Anlage/Oval einsetzen, oder Gleise...: Stück wählen, an ein
+     offenes Gleisende klicken. Beim Ziehen bestimmt die Maus, ob es
+     nach links oder rechts geht.
+  4. Flexgleis: von einem Gleisende zum anderen ziehen.
+  5. Gebäude..., danach Stückliste...
+  Esc oder ein zweiter Klick auf das Werkzeug führt zum Zeiger zurück.
+
+GENAUE MASSE (Menü Anlage)
+  Gleis nach Maß, Platte nach Maß, Oval, Steigung berechnen,
+  Maßstab der Zeichnung 1:1 bis 1:50.
+
+GUT ZU WISSEN
+  1:10 heißt: 10 cm Anlage sind 1 cm Papier.
+  Wenden wechselt das Ende, das angeschlossen wird.
+  Anfügen setzt das Stück an das zuletzt gesetzte Gleis.
+  Gleise nicht mit "Gruppierung aufheben" zerlegen; das Programm
+  erkennt sie sonst nicht mehr.
+  Gleismaße und Artikelnummern vor dem Kauf mit dem Katalog
+  vergleichen.
+
+2026 (c) Johannes Möller, Syhra - Apache-2.0
+Marken- und Produktnamen gehören ihren Inhabern.

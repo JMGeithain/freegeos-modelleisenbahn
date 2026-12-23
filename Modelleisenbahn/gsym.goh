@@ -1,0 +1,620 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Modelleisenbahn 1.0 fuer FreeGEOS
+ *  DATEI:     gsym.goh  -  Gebaeude, Landschaft, Strassen, Zuege, Technik
+ *
+ *  Jedes Stueck ist eine kurze Liste einfacher Formen. Die Koordinaten
+ *  sind Prozent der Laenge (x) und Breite (y), damit sich jedes Stueck
+ *  in beliebiger Groesse einsetzen laesst.
+ *
+ *  Die Tabelle nennt die Masse des grossen Vorbilds in Dezimetern;
+ *  SymSize() rechnet sie auf die gewaehlte Spurweite um. Ein Bahnhof ist
+ *  also in Spur N von selbst kleiner als in H0. Nur die Gruppe "Technik
+ *  und Raum" hat wirkliche Masse in Millimetern.
+ *
+ *  NEUES STUECK ERGAENZEN (nur am Ende, hoechstens MAXSYM Stuecke)
+ *    1. Formen als eNN[] hinschreiben,
+ *    2. Zeile in syms[] (Gruppe, Laenge, Breite, eNN),
+ *    3. Namen an derselben Stelle in StrSyms einfuegen.
+ *
+ *  SPDX-License-Identifier: Apache-2.0
+ *  2026 (c) Johannes Moeller, Syhra
+ *
+ ***********************************************************************/
+
+@start StringsUI, data;
+@chunk char StrSyms[] =
+    /* Bahnhof und Bahnbetrieb */
+    "Bahnhofsgeb\212ude|"
+    "Haltepunkt|"
+    "Bahnsteig|"
+    "Bahnsteig mit Dach|"
+    "G\237terschuppen|"
+    "Laderampe|"
+    "Stellwerk|"
+    "Lokschuppen, 1 Stand|"
+    "Lokschuppen, 2 St\212nde|"
+    "Drehscheibe|"
+    "Bekohlung|"
+    "Wasserturm|"
+    "Bahn\237bergang|"
+    "Tunnelportal, 1 Gleis|"
+    "Tunnelportal, 2 Gleise|"
+    "Br\237cke|"
+    "Signal|"
+    /* Haeuser */
+    "Einfamilienhaus|"
+    "Haus mit Walmdach|"
+    "Reihenhaus|"
+    "Mehrfamilienhaus|"
+    "Gesch\212ftshaus|"
+    "Gasthof|"
+    "Bauernhof|"
+    "Scheune|"
+    "Kirche|"
+    "Fabrik|"
+    "Lagerhalle|"
+    "Garage|"
+    /* Landschaft */
+    "Laubbaum|"
+    "Nadelbaum|"
+    "Baumgruppe|"
+    "Hecke|"
+    "Berg|"
+    "Felsen|"
+    "See|"
+    "Fluss, St\237ck|"
+    "Wiese|"
+    "Feld|"
+    /* Strassen */
+    "Stra\247e, gerade|"
+    "Kreuzung|"
+    "Einm\237ndung|"
+    "Parkplatz|"
+    "Marktplatz|"
+    "Auto|"
+    "Lastwagen|"
+    "Bus|"
+    /* Zuege */
+    "Reisezugwagen, 26,4 m|"
+    "Umbauwagen, 13 m|"
+    "G\237terwagen, 14 m|"
+    "Kesselwagen, 12 m|"
+    "Dampflok mit Tender, 23 m|"
+    "E-Lok, 19 m|"
+    "Diesellok, 16 m|"
+    "Rangierlok, 10 m|"
+    "Schienenbus, 14 m|"
+    /* Technik und Raum (wirkliche Groesse) */
+    "Fahrpult|"
+    "Digitalzentrale|"
+    "Trafo|"
+    "Stellpult|"
+    "Stuhl|"
+    "Bedienplatz, 60 cm|"
+    "Zimmert\237r";
+@end StringsUI;
+
+/* Formen */
+#define E_END       0
+#define E_RECT      1           /* Rechteck */
+#define E_ROUND     2           /* Rechteck mit runden Ecken */
+#define E_ELL       3           /* Ellipse */
+#define E_LINE      4           /* Linie */
+#define E_ACROSS    5           /* f Linien quer (gleicher Abstand) */
+
+typedef struct {
+    byte t;                     /* E_... */
+    byte x1, y1, x2, y2;        /* Prozent von Breite und Tiefe */
+    byte f;                     /* Fuellung C_..., bei E_ACROSS die Anzahl */
+} SymEl;
+
+typedef struct {
+    byte cat;                   /* Gruppe wie in GPYCat */
+    word w, h;                  /* Laenge und Breite des Vorbilds in dm */
+    const SymEl *el;
+} SymDef;
+
+/* Kurzschreibweise fuer die Tabellen. Angaben: linke, obere, rechte,
+ * untere Kante in Prozent, dann die Fuellung. (0,0) ist hinten links;
+ * die Rueckseite ist y = 0. Spaetere Formen liegen ueber
+ * frueheren. Beispiel Haus:
+ *    R(0,0,100,100,C_ROOF)    Dach ueber die ganze Groesse
+ *    L(0,50,100,50)           First in der Mitte */
+#define R(a,b,c,d,f)  { E_RECT, a, b, c, d, f }
+#define O(a,b,c,d,f)  { E_ROUND, a, b, c, d, f }
+#define E(a,b,c,d,f)  { E_ELL, a, b, c, d, f }
+#define L(a,b,c,d)    { E_LINE, a, b, c, d, C_NONE }
+#define S(a,b,c,d,n)  { E_ACROSS, a, b, c, d, n }
+#define END           { E_END, 0, 0, 0, 0, 0 }
+
+/* ---- Bahnhof und Bahnbetrieb ---- */
+static const SymEl e00[] = {      /* Bahnhofsgebaeude */
+    R(0,0,100,100,C_ROOF), L(0,50,100,50), R(36,0,64,100,C_ROOF),
+    L(36,0,50,50), L(64,0,50,50), L(36,100,50,50), L(64,100,50,50), END };
+static const SymEl e01[] = {      /* Haltepunkt */
+    R(0,0,100,100,C_ROOF), L(0,50,100,50), R(76,18,88,40,C_DARK), END };
+static const SymEl e02[] = {      /* Bahnsteig */
+    R(0,0,100,100,C_GRAY), L(0,14,100,14), L(0,86,100,86), END };
+static const SymEl e03[] = {      /* Bahnsteig mit Dach */
+    R(0,0,100,100,C_GRAY), R(15,18,85,82,C_STONE), L(15,50,85,50), END };
+static const SymEl e04[] = {      /* Gueterschuppen */
+    R(0,0,100,100,C_GRAY), R(4,20,96,100,C_ROOF), L(4,60,96,60), END };
+static const SymEl e05[] = {      /* Laderampe */
+    R(0,0,100,100,C_GRAY), S(78,0,100,100,5), END };
+static const SymEl e06[] = {      /* Stellwerk */
+    R(0,0,100,100,C_ROOF), L(0,0,30,50), L(0,100,30,50), L(30,50,70,50),
+    L(70,50,100,0), L(70,50,100,100), END };
+static const SymEl e07[] = {      /* Lokschuppen, 1 Stand */
+    R(0,0,100,100,C_ROOF), L(0,50,100,50), R(96,20,100,80,C_DARK), END };
+static const SymEl e08[] = {      /* Lokschuppen, 2 Staende */
+    R(0,0,100,100,C_ROOF), L(0,50,100,50), R(96,8,100,42,C_DARK),
+    R(96,58,100,92,C_DARK), END };
+static const SymEl e09[] = {      /* Drehscheibe */
+    E(0,0,100,100,C_STONE), E(5,5,95,95,C_GRAY), R(5,42,95,58,C_WOOD),
+    L(5,46,95,46), L(5,54,95,54), END };
+static const SymEl e10[] = {      /* Bekohlung */
+    R(0,0,100,100,C_STONE), R(5,10,60,90,C_DARK), R(66,20,92,80,C_GRAY),
+    L(79,50,30,50), END };
+static const SymEl e11[] = {      /* Wasserturm */
+    E(0,0,100,100,C_ROOF), E(38,38,62,62,C_STONE), L(50,0,50,38),
+    L(50,62,50,100), L(0,50,38,50), L(62,50,100,50), END };
+static const SymEl e12[] = {      /* Bahnuebergang */
+    R(0,0,100,100,C_ROAD), L(4,4,4,96), L(96,4,96,96), L(50,0,50,20),
+    L(50,80,50,100), END };
+static const SymEl e13[] = {      /* Tunnelportal, 1 Gleis */
+    R(0,0,100,100,C_STONE), R(0,14,100,86,C_DARK), END };
+static const SymEl e14[] = {      /* Tunnelportal, 2 Gleise */
+    R(0,0,100,100,C_STONE), R(0,10,100,90,C_DARK), END };
+static const SymEl e15[] = {      /* Bruecke */
+    R(0,0,100,8,C_DARK), R(0,92,100,100,C_DARK), S(0,0,100,8,19),
+    S(0,92,100,100,19), L(0,0,0,100), L(100,0,100,100), END };
+static const SymEl e16[] = {      /* Signal */
+    E(0,0,100,50,C_ROOF), L(50,50,50,100), L(10,100,90,100), END };
+/* ---- Haeuser ---- */
+static const SymEl e17[] = {      /* Einfamilienhaus */
+    R(0,0,100,100,C_ROOF), L(0,50,100,50), R(70,18,80,34,C_DARK), END };
+static const SymEl e18[] = {      /* Haus mit Walmdach */
+    R(0,0,100,100,C_ROOF), L(0,0,30,50), L(0,100,30,50), L(30,50,70,50),
+    L(70,50,100,0), L(70,50,100,100), END };
+static const SymEl e19[] = {      /* Reihenhaus */
+    R(0,0,100,100,C_ROOF), L(0,50,100,50), R(8,62,24,76,C_DARK), END };
+static const SymEl e20[] = {      /* Mehrfamilienhaus */
+    R(0,0,100,100,C_ROOF), L(0,50,100,50), L(33,0,33,100), L(67,0,67,100),
+    R(15,20,20,34,C_DARK), R(80,20,85,34,C_DARK), END };
+static const SymEl e21[] = {      /* Geschaeftshaus */
+    R(0,0,100,100,C_STONE), R(6,8,94,92,C_GRAY), R(20,24,40,48,C_DARK), END
+    };
+static const SymEl e22[] = {      /* Gasthof */
+    R(0,0,100,100,C_ROOF), L(0,50,100,50), R(35,50,65,100,C_ROOF),
+    L(50,50,50,100), END };
+static const SymEl e23[] = {      /* Bauernhof */
+    R(0,0,100,100,C_STONE), R(0,0,100,34,C_ROOF), L(0,17,100,17),
+    R(0,34,30,100,C_ROOF), L(15,34,15,100), R(76,46,96,86,C_GRASS), END };
+static const SymEl e24[] = {      /* Scheune */
+    R(0,0,100,100,C_WOOD), L(0,50,100,50), S(0,0,100,50,9), END };
+static const SymEl e25[] = {      /* Kirche */
+    R(20,15,100,85,C_ROOF), L(20,50,88,50), R(0,22,24,78,C_STONE),
+    L(0,22,24,78), L(0,78,24,22), L(88,50,100,15), L(88,50,100,85), END };
+static const SymEl e26[] = {      /* Fabrik */
+    R(0,0,100,100,C_GRAY), S(0,0,80,100,7), E(86,10,94,26,C_DARK),
+    R(82,50,98,92,C_ROOF), END };
+static const SymEl e27[] = {      /* Lagerhalle */
+    R(0,0,100,100,C_GRAY), L(0,50,100,50), S(0,0,100,100,7), END };
+static const SymEl e28[] = {      /* Garage */
+    R(0,0,100,100,C_STONE), R(8,94,92,100,C_DARK), END };
+/* ---- Landschaft ---- */
+static const SymEl e29[] = {      /* Laubbaum */
+    E(0,0,100,100,C_PLANT), E(14,14,60,60,C_NONE), E(42,38,88,86,C_NONE),
+    END };
+static const SymEl e30[] = {      /* Nadelbaum */
+    E(0,0,100,100,C_DGREEN), L(50,0,50,100), L(0,50,100,50), L(15,15,85,85),
+    L(15,85,85,15), END };
+static const SymEl e31[] = {      /* Baumgruppe */
+    E(0,20,45,75,C_PLANT), E(30,0,72,50,C_DGREEN), E(55,25,100,80,C_PLANT),
+    E(22,48,66,100,C_DGREEN), END };
+static const SymEl e32[] = {      /* Hecke */
+    O(0,0,100,100,C_PLANT), S(0,0,100,100,9), END };
+static const SymEl e33[] = {      /* Berg */
+    E(0,0,100,100,C_GRASS), E(14,14,82,84,C_PLANT), E(28,26,68,68,C_DGREEN),
+    E(40,36,56,54,C_STONE), END };
+static const SymEl e34[] = {      /* Felsen */
+    O(0,10,70,100,C_GRAY), O(40,0,100,74,C_STONE), L(20,30,50,80),
+    L(60,20,80,60), END };
+static const SymEl e35[] = {      /* See */
+    E(0,10,70,100,C_LAKE), E(35,0,100,75,C_LAKE), END };
+static const SymEl e36[] = {      /* Fluss, Stueck */
+    R(0,0,100,100,C_LAKE), L(10,35,40,35), L(55,65,85,65), END };
+static const SymEl e37[] = {      /* Wiese */
+    O(0,0,100,100,C_GRASS), END };
+static const SymEl e38[] = {      /* Feld */
+    R(0,0,100,100,C_WOOD), S(0,0,100,100,19), END };
+/* ---- Strassen ---- */
+static const SymEl e39[] = {      /* Strasse, gerade */
+    R(0,0,100,100,C_ROAD), L(4,50,14,50), L(24,50,34,50), L(44,50,54,50),
+    L(64,50,74,50), L(84,50,94,50), END };
+static const SymEl e40[] = {      /* Kreuzung */
+    R(35,0,65,100,C_ROAD), R(0,35,100,65,C_ROAD), L(50,2,50,30),
+    L(50,70,50,98), L(2,50,30,50), L(70,50,98,50), END };
+static const SymEl e41[] = {      /* Einmuendung */
+    R(0,0,100,47,C_ROAD), R(35,47,65,100,C_ROAD), L(4,23,30,23),
+    L(70,23,96,23), L(50,55,50,96), END };
+static const SymEl e42[] = {      /* Parkplatz */
+    R(0,0,100,100,C_ROAD), S(0,0,100,42,9), S(0,58,100,100,9), END };
+static const SymEl e43[] = {      /* Marktplatz */
+    R(0,0,100,100,C_STONE), E(42,40,58,60,C_LAKE), R(4,4,96,96,C_NONE), END
+    };
+static const SymEl e44[] = {      /* Auto */
+    O(0,0,100,100,C_ROOF), O(12,24,88,78,C_WATER), END };
+static const SymEl e45[] = {      /* Lastwagen */
+    R(0,26,100,100,C_WOOD), O(2,0,98,24,C_WATER), END };
+static const SymEl e46[] = {      /* Bus */
+    O(0,0,100,100,C_WOOD), R(8,2,92,8,C_WATER), R(20,20,80,85,C_WHT), END };
+/* ---- Zuege ---- */
+static const SymEl e47[] = {      /* Reisezugwagen, 26,4 m */
+    O(0,0,100,100,C_ROOF), L(3,30,97,30), L(3,70,97,70), END };
+static const SymEl e48[] = {      /* Umbauwagen, 13 m */
+    O(0,0,100,100,C_DGREEN), L(3,30,97,30), L(3,70,97,70), END };
+static const SymEl e49[] = {      /* Gueterwagen, 14 m */
+    R(0,0,100,100,C_WOOD), S(0,0,100,100,9), END };
+static const SymEl e50[] = {      /* Kesselwagen, 12 m */
+    O(3,5,97,95,C_GRAY), E(44,30,56,70,C_DARK), L(0,50,3,50),
+    L(97,50,100,50), END };
+static const SymEl e51[] = {      /* Dampflok mit Tender, 23 m */
+    R(66,0,100,100,C_DARK), R(70,16,96,84,C_BLK), R(50,0,64,100,C_DARK),
+    R(4,18,50,82,C_DARK), E(10,34,18,66,C_BLK), R(0,8,4,92,C_ROOF), END };
+static const SymEl e52[] = {      /* E-Lok, 19 m */
+    O(0,0,100,100,C_DGREEN), L(12,20,30,80), L(12,80,30,20), L(70,20,88,80),
+    L(70,80,88,20), END };
+static const SymEl e53[] = {      /* Diesellok, 16 m */
+    O(0,0,100,100,C_ROOF), R(14,20,40,80,C_DARK), R(60,20,86,80,C_DARK), END
+    };
+static const SymEl e54[] = {      /* Rangierlok, 10 m */
+    R(0,22,100,78,C_WOOD), R(38,0,66,100,C_ROOF), END };
+static const SymEl e55[] = {      /* Schienenbus, 14 m */
+    O(0,0,100,100,C_ROOF), R(3,14,8,86,C_WATER), R(92,14,97,86,C_WATER), END
+    };
+/* ---- Technik und Raum (wirkliche Groesse) ---- */
+static const SymEl e56[] = {      /* Fahrpult */
+    O(0,0,100,100,C_GRAY), E(30,38,70,92,C_WHT), L(50,65,50,40),
+    R(12,8,34,24,C_ROOF), END };
+static const SymEl e57[] = {      /* Digitalzentrale */
+    O(0,0,100,100,C_GRAY), R(25,12,75,70,C_WATER), E(4,45,20,72,C_DARK),
+    E(80,45,96,72,C_DARK), END };
+static const SymEl e58[] = {      /* Trafo */
+    R(0,0,100,100,C_DARK), S(10,20,90,80,7), END };
+static const SymEl e59[] = {      /* Stellpult */
+    R(0,0,100,100,C_WATER), E(10,20,26,36,C_ROOF), E(42,20,58,36,C_ROOF),
+    E(74,20,90,36,C_ROOF), E(10,62,26,78,C_DGREEN), E(42,62,58,78,C_DGREEN),
+    E(74,62,90,78,C_DGREEN), END };
+static const SymEl e60[] = {      /* Stuhl */
+    O(4,12,96,100,C_WATER), R(0,0,100,16,C_WOOD), END };
+static const SymEl e61[] = {      /* Bedienplatz, 60 cm */
+    R(0,0,100,100,C_NONE), E(30,30,70,70,C_WATER), END };
+static const SymEl e62[] = {      /* Zimmertuer */
+    L(0,0,0,100), L(0,100,18,97), L(18,97,40,90), L(40,90,62,76),
+    L(62,76,80,58), L(80,58,93,36), L(93,36,100,0), L(0,0,100,0), END };
+
+static const SymDef syms[] = {
+    { 0,  400,  130, e00 },
+    { 0,  120,   70, e01 },
+    { 0, 1500,   40, e02 },
+    { 0, 1500,   60, e03 },
+    { 0,  250,  120, e04 },
+    { 0,  200,   50, e05 },
+    { 0,  100,   60, e06 },
+    { 0,  250,   80, e07 },
+    { 0,  250,  140, e08 },
+    { 0,  260,  260, e09 },
+    { 0,  200,   80, e10 },
+    { 0,   90,   90, e11 },
+    { 0,   80,  120, e12 },
+    { 0,   30,   80, e13 },
+    { 0,   30,  120, e14 },
+    { 0,  400,   60, e15 },
+    { 0,   15,   30, e16 },
+    { 1,  120,   90, e17 },
+    { 1,  130,  100, e18 },
+    { 1,   60,  100, e19 },
+    { 1,  250,  120, e20 },
+    { 1,  200,  150, e21 },
+    { 1,  180,  120, e22 },
+    { 1,  350,  300, e23 },
+    { 1,  200,  120, e24 },
+    { 1,  350,  150, e25 },
+    { 1,  500,  250, e26 },
+    { 1,  400,  200, e27 },
+    { 1,   30,   60, e28 },
+    { 2,   60,   60, e29 },
+    { 2,   40,   40, e30 },
+    { 2,  200,  160, e31 },
+    { 2,  100,   15, e32 },
+    { 2, 1500, 1000, e33 },
+    { 2,  150,  100, e34 },
+    { 2,  800,  500, e35 },
+    { 2, 1000,  150, e36 },
+    { 2, 1000,  600, e37 },
+    { 2, 1000,  500, e38 },
+    { 3, 1000,   75, e39 },
+    { 3,  250,  250, e40 },
+    { 3,  250,  160, e41 },
+    { 3,  250,  120, e42 },
+    { 3,  400,  300, e43 },
+    { 3,   18,   45, e44 },
+    { 3,   25,   90, e45 },
+    { 3,   25,  120, e46 },
+    { 4,  264,   28, e47 },
+    { 4,  130,   31, e48 },
+    { 4,  140,   29, e49 },
+    { 4,  120,   30, e50 },
+    { 4,  230,   30, e51 },
+    { 4,  190,   30, e52 },
+    { 4,  164,   31, e53 },
+    { 4,   95,   31, e54 },
+    { 4,  140,   30, e55 },
+    { 5,  160,  120, e56 },
+    { 5,  320,  190, e57 },
+    { 5,  120,  100, e58 },
+    { 5,   80,   80, e59 },
+    { 5,  450,  450, e60 },
+    { 5,  600,  600, e61 },
+    { 5,  885,  885, e62 }
+};
+#define CAT_REAL    5           /* Gruppe mit wirklichen Massen */
+#define NSYM    (sizeof(syms) / sizeof(syms[0]))
+
+#undef R
+#undef O
+#undef E
+#undef L
+#undef S
+#undef END
+
+#pragma code_seg("SymCode")
+
+/* erstes Stueck einer Gruppe und Anzahl ihrer Stuecke */
+static word
+CatStart(word cat, word *count)
+{
+    word i, first = 0;
+
+    *count = 0;
+    for (i = 0; i < NSYM; i++) {
+        if (syms[i].cat != cat) continue;
+        if (*count == 0) first = i;
+        (*count)++;
+    }
+    return first;
+}
+
+/***********************************************************************
+ *              SymSize
+ ***********************************************************************
+ * ZWECK:       uebliche Groesse eines Stuecks am Modell in Millimetern.
+ * PARAMETER:   id      Nummer in syms[]
+ *              gauge   Spurweite G_...
+ *              w, h    bekommen Laenge und Breite
+ ***********************************************************************/
+static void
+SymSize(word id, byte gauge, word *w, word *h)
+{
+    word s = gauges[gauge].scale10;
+
+    *w = syms[id].w;
+    *h = syms[id].h;
+    if (syms[id].cat == CAT_REAL) return;
+    /* dm -> mm: mal 100, durch den Massstab (scale10 / 10) */
+    *w = (word) (((dword) *w * 1000 + s / 2) / s);
+    *h = (word) (((dword) *h * 1000 + s / 2) / s);
+    if (!*w) *w = 1;
+    if (!*h) *h = 1;
+}
+
+/***********************************************************************
+ *              InsertSymbol
+ ***********************************************************************
+ * ZWECK:       Gebaeude, Baum, Wagen ... als Gruppe von Zeichenobjekten ins Blatt
+ *              setzen.
+ * PARAMETER:   id      Nummer in syms[]
+ *              c       Mitte auf dem Blatt
+ *              u       Richtung der x-Achse (Drehung)
+ *              wm, hm  Laenge und Breite in Millimetern
+ ***********************************************************************/
+static void
+InsertSymbol(word id, FPt *c, FPt *u, sdword wm, sdword hm)
+{
+    const SymEl *e;
+    WWFixedAsDWord w = PtFromMm(wm), h = PtFromMm(hm), x, y, ew, eh;
+    FPt  v, m;
+    optr o;
+    byte fill, line;
+    word mark = MARK_SYMBOL, k, n = 0;
+    ClassStruct *class;
+
+    v.x = -(sdword) u->y;               /* y-Achse des Stuecks: u um 90 Grad */
+    v.y = u->x;
+    Deselect();
+    for (e = syms[id].el; e->t != E_END; e++) {
+        for (k = 1; k <= ((e->t == E_ACROSS) ? e->f : 1); k++) {
+            /* Mitte und Groesse der Form, von der Mitte des Stuecks aus */
+            x = (sdword) w / 200 * ((sword) e->x1 + e->x2 - 100);
+            y = (sdword) h / 200 * ((sword) e->y1 + e->y2 - 100);
+            ew = (sdword) w / 100 * ((sword) e->x2 - e->x1);
+            eh = (sdword) h / 100 * ((sword) e->y2 - e->y1);
+            if (e->t == E_ACROSS) {     /* k-te von f Trennlinien */
+                x = (sdword) x - (sdword) ew / 2 + (sdword) ew / (e->f + 1) * k;
+                ew = 0;
+            }
+            /* von der Mitte des Stuecks x nach rechts, y nach vorn */
+            Along(&m, c, u, x);
+            Along(&m, &m, &v, y);
+            switch (e->t) {
+                case E_RECT:  class = (ClassStruct *) &RectClass; break;
+                case E_ROUND: class = (ClassStruct *) &RoundedRectClass; break;
+                case E_ELL:   class = (ClassStruct *) &EllipseClass; break;
+                default:      class = (ClassStruct *) &LineClass; break;
+            }
+            fill = (e->t >= E_LINE) ? C_NONE : e->f;
+            /* "Farbige Gebaeude" aus: alles ausser dunklen Teilen wird weiss */
+            if (!(opts & OP_COLOR) && fill > C_WHT && fill != C_DARK && fill != C_BLK)
+                fill = C_WHT;
+            line = C_BLK;
+            o = NewShape(class, &m, ew, eh, u);
+            /* Haarlinie; das erste Teil traegt die Nummer des Stuecks */
+            SetStyle(o, fill, line, HAIRLINE, LE_BUTTCAP, mark, id);
+            mark = 0;
+            AddShape(o);
+            /* Eckenradius: ein Viertel der kuerzeren Seite; GrObj nimmt ihn
+             * erst an, wenn das Objekt fertig ist */
+            if (e->t == E_ROUND)
+                @call o::MSG_RR_SET_RADIUS((word) IntegerOf(((ew < eh) ? ew : eh) / 4) + 1);
+            n++;
+        }
+    }
+    if (n > 1) GroupSelected();
+}
+
+/***********************************************************************
+ *              DrawSymbol
+ ***********************************************************************
+ * ZWECK:       dasselbe Stueck fuer die Vorschau zeichnen (UI-Thread).
+ * PARAMETER:   gs          GState
+ *              x0, y0      linke obere Ecke in Bildpunkten
+ *              w, h        Breite und Hoehe in Bildpunkten
+ ***********************************************************************/
+static void
+DrawSymbol(GStateHandle gs, word id, sword x0, sword y0, sword w, sword h)
+{
+    const SymEl *e;
+    sword x1, y1, x2, y2, r;
+    word  k;
+    byte  f;
+
+    GrSetLineWidth(gs, 0);
+    for (e = syms[id].el; e->t != E_END; e++) {
+        /* Prozent -> Bildpunkte */
+        x1 = x0 + (sword) ((sdword) w * e->x1 / 100);
+        x2 = x0 + (sword) ((sdword) w * e->x2 / 100);
+        y1 = y0 + (sword) ((sdword) h * e->y1 / 100);
+        y2 = y0 + (sword) ((sdword) h * e->y2 / 100);
+        r = (x2 - x1 < y2 - y1 ? x2 - x1 : y2 - y1) / 4 + 1;
+        f = e->f;
+        /* erst die Flaeche, dann der Umriss */
+        if (e->t < E_LINE && f != C_NONE) {
+            GrSetAreaColor(gs, CF_RGB, rgb[f][0], rgb[f][1], rgb[f][2]);
+            if (e->t == E_RECT) GrFillRect(gs, x1, y1, x2, y2);
+            else if (e->t == E_ELL) GrFillEllipse(gs, x1, y1, x2, y2);
+            else GrFillRoundRect(gs, x1, y1, x2, y2, r);
+        }
+        switch (e->t) {
+            case E_RECT:  GrDrawRect(gs, x1, y1, x2, y2); break;
+            case E_ROUND: GrDrawRoundRect(gs, x1, y1, x2, y2, r); break;
+            case E_ELL:   GrDrawEllipse(gs, x1, y1, x2, y2); break;
+            case E_LINE:  GrDrawLine(gs, x1, y1, x2, y2); break;
+            case E_ACROSS:
+                for (k = 1; k <= f; k++) {
+                    r = x1 + (sword) ((sdword) (x2 - x1) * k / (f + 1));
+                    GrDrawLine(gs, r, y1, r, y2);
+                }
+                break;
+        }
+    }
+}
+
+/***********************************************************************
+ *              Vorschau in den Fenstern "Gleise" und "Gebaeude"
+ ***********************************************************************/
+
+/* Vorschau: Inhalt so gross wie die Ansicht */
+@method GPrevClass, MSG_VIS_RECALC_SIZE
+{
+    return MAKE_SIZE_DWORD(PREV_W, PREV_H);
+}
+
+/* anderes Stueck oder andere Groesse zeigen */
+@method GPrevClass, MSG_GV_SHOW
+{
+    pself->GVI_sym = sym;
+    pself->GVI_w = w;
+    pself->GVI_h = h;
+    @send self::MSG_VIS_INVALIDATE();
+}
+
+/***********************************************************************
+ *              DrawPreview
+ ***********************************************************************
+ * ZWECK:       Gleisstueck so gross wie moeglich in die Vorschau zeichnen.
+ *              Ein roter Punkt zeigt, welches Ende angeschlossen wird.
+ * PARAMETER:   id   System (oberes Byte) und Nummer des Stuecks
+ *              k    Ende, das angeschlossen wird
+ * VORGEHEN:    Erst liefern die Punkte der Straenge das umschliessende
+ *              Rechteck, dann stellen Verschieben und Verkleinern den
+ *              GState so ein, dass es in die Ansicht passt.
+ ***********************************************************************/
+static void
+DrawPreview(GStateHandle gs, word id, word k)
+{
+    static const FPt right = { 0x10000, 0 };
+    Track  tr;
+    FPt    o, p;
+    sdword x0, x1, y0, y1, pad, w, h, v;
+    word   i, r;
+    WWFixedAsDWord f, f2;
+
+    o.x = o.y = 0;
+    MakePiece(&tr, id >> 8, id & 0xff);
+    if (k >= tr.ne) k = 0;
+    /* so gedreht, wie es an ein Gleis angesetzt wird, das von links kommt */
+    Attach(&tr, k, &o, (FPt *) &right);
+    x0 = x1 = tr.end[0].p.x;
+    y0 = y1 = tr.end[0].p.y;
+    for (i = 0; i <= tr.np; i++) {
+        if (i < tr.np) PathEnd(&tr.path[i], &p);
+        else p = tr.path[tr.np - 1].s;          /* zweiter Anfang der Kreuzung */
+        if ((sdword) p.x < x0) x0 = p.x;
+        if ((sdword) p.x > x1) x1 = p.x;
+        if ((sdword) p.y < y0) y0 = p.y;
+        if ((sdword) p.y > y1) y1 = p.y;
+    }
+    pad = gauges[tr.gauge].width * 2;           /* Platz fuer die Bettung */
+    w = (x1 - x0 + pad) / 10;                   /* in DU */
+    h = (y1 - y0 + pad) / 10;
+    f = GrUDivWWFixed(MakeWWFixed(PREV_W - 12), MakeWWFixed(w));
+    f2 = GrUDivWWFixed(MakeWWFixed(PREV_H - 12), MakeWWFixed(h));
+    if (f2 < f) f = f2;
+    GrSaveState(gs);
+    GrApplyTranslation(gs, MakeWWFixed(PREV_W / 2), MakeWWFixed(PREV_H / 2));
+    GrApplyScale(gs, f, f);
+    v = -(x0 + x1) / 20;
+    w = -(y0 + y1) / 20;
+    GrApplyTranslation(gs, MakeWWFixed(v), MakeWWFixed(w));
+    DrawTrack(gs, &tr, NULL, 0);
+    r = IntegerOf(GrUDivWWFixed(MakeWWFixed(3), f)) + 1;    /* 3 Bildpunkte */
+    GrSetAreaColor(gs, CF_RGB, 230, 0, 0);
+    p = tr.end[k].p;
+    GrFillEllipse(gs, DU(p.x) - r, DU(p.y) - r, DU(p.x) + r, DU(p.y) + r);
+    GrRestoreState(gs);
+}
+
+/* Vorschau zeichnen: Gleis oder, mittig mit 8 Bildpunkten Rand, Gebaeude */
+@method GPrevClass, MSG_VIS_DRAW
+{
+    word  aw = PREV_W - 16, ah = PREV_H - 16;
+    dword w = pself->GVI_w, h = pself->GVI_h;
+    word  id = pself->GVI_sym;
+    sword dw, dh;
+
+    if (pself->GVI_track) {
+        DrawPreview(gstate, id, (word) w);
+        return;
+    }
+    if (!w || !h) { w = syms[id].w; h = syms[id].h; }
+    /* so gross wie moeglich, Seitenverhaeltnis bleibt */
+    if (w * ah > h * aw) { dw = aw; dh = (sword) (h * aw / w); }
+    else                 { dh = ah; dw = (sword) (w * ah / h); }
+    if (dw < 2) dw = 2;
+    if (dh < 2) dh = 2;
+    DrawSymbol(gstate, id, (PREV_W - dw) / 2, (PREV_H - dh) / 2, dw, dh);
+}
+
+#pragma code_seg()

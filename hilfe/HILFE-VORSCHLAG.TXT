@@ -1,0 +1,90 @@
+MODELLEISENBAHN HILFE - VORSCHLAG
+=================================
+
+In GeoWrite schreiben und zur FreeGEOS-Hilfe "Modelleisenbahn Hilfe"
+umwandeln (USERDATA\HELP). Kontext der ersten Seite: TOC. Das Programm
+ruft TOC auf (Hilfeknopf im Hauptfenster). Verweise "(Seite ...)" werden
+Hyperlinks.
+
+--------------------------------------------------------------------
+Seite TOC: Modelleisenbahn
+--------------------------------------------------------------------
+Mit Modelleisenbahn entwerfen Sie Gleispläne für zehn Spurweiten.
+
+  - Spurweite und Gleise (Seite GLEISE)
+  - Flexgleis und Gleis nach Maß (Seite FLEX)
+  - Oval und Platte (Seite OVAL)
+  - Gebäude und Landschaft (Seite GEBAEUDE)
+  - Stückliste und Prüfung (Seite LISTE)
+  - Steigung berechnen (Seite STEIGUNG)
+  - Maßstab, Gitter und Einrasten (Seite MASSSTAB)
+  - Zeichnen wie in GeoDraw (Seite ZEICHNEN)
+
+--------------------------------------------------------------------
+Seite GLEISE: Spurweite und Gleise
+--------------------------------------------------------------------
+Wählen Sie die Spurweite in der Leiste. "Gleise..." zeigt alle Stücke
+des Systems. Klicken Sie auf ein offenes Gleisende, um das gewählte
+Stück anzuschließen. Halten Sie die Maustaste gedrückt und ziehen Sie:
+Die Maus bestimmt, wie herum das Stück liegt. Auf freier Fläche bestimmt
+das Ziehen die Richtung.
+
+Der rote Punkt in der Vorschau zeigt, welches Ende angeschlossen wird.
+"Wenden" wechselt es. "Anfügen" setzt das Stück an das zuletzt gesetzte
+Gleis; so bauen Sie Stück für Stück weiter.
+
+--------------------------------------------------------------------
+Seite FLEX: Flexgleis und Gleis nach Maß
+--------------------------------------------------------------------
+Ziehen Sie das Flexgleis von einem offenen Gleisende weg. Endet der Zug
+an einem anderen offenen Gleisende, werden beide ohne Knick verbunden.
+Die Statuszeile zeigt Länge und Radius und warnt, wenn der Radius unter
+dem Mindestradius liegt. Den Mindestradius ändern Sie im Fenster
+"Stückliste und Prüfung".
+"Gleis nach Maß" fügt eine Gerade oder einen Bogen mit eingetippten
+Maßen an.
+
+--------------------------------------------------------------------
+Seite OVAL: Oval und Platte
+--------------------------------------------------------------------
+"Oval einsetzen" zeichnet einen Kreis oder ein Oval, auf Wunsch mit
+Ausweichgleis. Verwendet wird der Bogen, der im Fenster "Gleise" gewählt
+ist, sonst der erste Bogen des Systems. Platten ziehen Sie mit der Maus
+auf oder geben sie mit "Platte nach Maß" ein.
+
+--------------------------------------------------------------------
+Seite GEBAEUDE: Gebäude und Landschaft
+--------------------------------------------------------------------
+"Gebäude..." öffnet die Auswahl. Die Größe richtet sich nach der
+Spurweite und lässt sich ändern. Die Gruppe "Technik und Raum" hat
+wirkliche Maße, zum Beispiel Trafo, Stuhl oder Zimmertür.
+
+--------------------------------------------------------------------
+Seite LISTE: Stückliste und Prüfung
+--------------------------------------------------------------------
+Die Stückliste zählt alle Gleise mit Artikelnummer, das Flexgleis und
+die Gebäude. Darunter stehen die offenen Gleisenden, fast geschlossene
+Lücken und der kleinste Radius. Vergleichen Sie Maße und Artikelnummern
+vor dem Kauf mit dem Katalog.
+
+--------------------------------------------------------------------
+Seite STEIGUNG: Steigung berechnen
+--------------------------------------------------------------------
+Geben Sie Strecke und Höhe der Rampe ein und die größte Steigung, die
+Sie erlauben wollen. Das Programm nennt die Steigung und die nötige
+Strecke. Für eine Gleiswendel genügen Radius und Höhe je Umdrehung.
+
+--------------------------------------------------------------------
+Seite MASSSTAB: Maßstab, Gitter und Einrasten
+--------------------------------------------------------------------
+Der Maßstab der Zeichnung gehört zum Dokument. 1:10 heißt: 10 cm Anlage
+sind 1 cm Papier. Beim Wechsel fragt das Programm, ob es den vorhandenen
+Gleisplan umrechnen soll. Das Lineal zeigt Papiermaß.
+
+--------------------------------------------------------------------
+Seite ZEICHNEN: Zeichnen wie in GeoDraw
+--------------------------------------------------------------------
+Alle übrigen Werkzeuge und Menüs arbeiten wie in GeoDraw. Gleise und
+Gebäude sind Gruppen: Sie können sie verschieben, drehen, spiegeln und
+kopieren. Zerlegen Sie Gleise nicht mit "Gruppierung aufheben", sonst
+erkennt das Programm sie nicht mehr.

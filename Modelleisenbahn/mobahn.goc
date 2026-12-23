@@ -1,0 +1,675 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Modelleisenbahn 1.0 fuer FreeGEOS
+ *  DATEI:     mobahn.goc  -  Hauptdatei: Typen, Klassen, Variablen,
+ *                            Programm- und Dokumentobjekte
+ *
+ *  Gleisplaene fuer die Modelleisenbahn entwerfen:
+ *
+ *    - Spurweiten Z, N, TT, H0, H0e, H0m, S, 0, 1 und G mit den Gleisen
+ *      von 12 Herstellersystemen (Artikelnummern, wirkliche Masse) und
+ *      freien Massen fuer Spur S,
+ *    - Gleise rasten aneinander ein, Flexgleis schliesst Luecken ohne
+ *      Knick, Oval als Anfang, Stueckliste mit Pruefung,
+ *    - Anlagenplatten, Gebaeude, Landschaft, Strassen und Zuege in der
+ *      passenden Baugroesse, Steigungsrechner,
+ *    - dazu alles, was GeoDraw kann: Zeiger, Drehen, Text, Linien,
+ *      Formen, Kurven, Bitmaps, Farben, Verlaeufe, Gruppen, Ausrichten,
+ *      Import/Export, Lineale, Gitter, Hilfslinien, Drucken ...
+ *
+ *  Grundlage ist GeoGrundriss 1.1 (JMGeithain/freegeos-geogrundriss).
+ *
+ *  WIE ES ZUSAMMENHAENGT (in Worten)
+ *    Das Zeichenblatt ist wie in GeoDraw ein GrObjBody aus der
+ *    GrObj-Bibliothek. GBodyClass ist davon abgeleitet und faengt die
+ *    Maus nur dann ab, wenn ein Werkzeug der Leiste "Anlage" gewaehlt
+ *    ist; sonst geht alles an die Bibliothek.
+ *    Diese Werkzeuge erzeugen ganz normale Zeichenobjekte. Ein Gleis ist
+ *    eine Gruppe: das Bild (Bettung und Schienen als Grafikfolge) und je
+ *    Gleisende eine kurze unsichtbare Linie. Darum wirken alle GeoDraw-
+ *    Befehle auch auf Gleise (verschieben, drehen, spiegeln, kopieren),
+ *    und das Programm findet die Enden danach immer noch.
+ *    Woran es seine Teile erkennt: Das Linienattribut traegt eine Marke,
+ *    naemlich die Gehrungsgrenze (miterLimit), die bei einzelnen Linien
+ *    sonst keine Wirkung hat. Siehe MARK_... und GetMark().
+ *
+ *  SO LIEST MAN DEN QUELLTEXT AM BESTEN - Beispiel "Gleis ansetzen"
+ *    1. Klick auf den Knopf Gleis: die Werkzeugleiste (gplan.goh) schickt
+ *       MSG_GP_SET_TOOL an den Prozess; gcmd.goh ruft SetTool().
+ *    2. Maustaste im Blatt gedrueckt: GBodyClass bekommt
+ *       MSG_META_LARGE_START_SELECT (gtool.goh) und ruft ToolStart():
+ *       CollectEnds() sammelt die offenen Gleisenden, FindEnd() sucht
+ *       eines unter der Maus, HookPiece() setzt das Stueck dort an.
+ *    3. Maus bewegt: MSG_META_LARGE_PTR -> ToolMove(): ChooseEnd()
+ *       probiert aus, wie herum das Stueck am besten zur Maus passt.
+ *    4. Maustaste losgelassen: MSG_META_LARGE_END_SELECT -> ToolEnd() ->
+ *       Finish() -> AddTrack() (gobj.goh) legt die Gruppe in der
+ *       Dokumentdatei an.
+ *    Die anderen Werkzeuge gehen denselben Weg, nur mit anderen Zweigen
+ *    in den switch-Anweisungen.
+ *
+ *  GOC IN KUERZE (fuer Leser, die nur C kennen)
+ *    @object Klasse Name   legt ein Objekt fest (Menue, Knopf, Dialog ...)
+ *    @method Klasse, MSG   Funktion, die auf eine Nachricht antwortet
+ *    @call obj::MSG(...)   Nachricht schicken und auf Antwort warten
+ *    @send obj::MSG(...)   Nachricht abschicken und gleich weitermachen
+ *    @callsuper()          die geerbte Reaktion der Oberklasse ausfuehren
+ *    oself / pself         das Objekt selbst / Zeiger auf seine Variablen
+ *    optr                  Verweis auf ein Objekt: Block-Handle + Chunk
+ *    process               das Prozessobjekt des Programms
+ *
+ *  AUFTEILUNG DES QUELLTEXTS
+ *    mobahn.goc   diese Datei
+ *    gdraw.goh    Oberflaeche: alles aus GeoDraw (Menues, Leisten)
+ *    gplan.goh    Oberflaeche: Menue und Leiste "Anlage", Dialoge, Texte
+ *    gdoc.goh     Dokument: anlegen, oeffnen, Lineale, Blatt, Drucken
+ *    gmath.goh    Modellmasse <-> Punkte, Vektoren, Zahlen als Text
+ *    gtrack.goh   Spurweiten, Gleissysteme, Geometrie der Gleise
+ *    gobj.goh     Zeichenobjekte erzeugen, Gleisenden wiederfinden
+ *    gsym.goh     Gebaeude, Landschaft, Zuege; Vorschaubilder
+ *    gliste.goh   Stueckliste, Pruefung, Massstab umrechnen
+ *    gtool.goh    Werkzeuge: Maus, Anschliessen, Vorschau, Einsetzen
+ *    gcmd.goh     Befehle aus Menue, Leiste und Dialogen, Oval
+ *    gctrl.goh    Werkzeuggruppen Gleis, Flexgleis ... fuer die Leisten
+ *    gicon.goh    Programm-, Dokument- und Werkzeugbilder
+ *    glogo.goh    Logo im Info-Fenster
+ *
+ *  THREADS
+ *    Prozess-Thread: Dokument, Zeichenblatt, Werkzeugkopf - also alles,
+ *                    was zeichnet und rechnet. Auch die Befehle aus den
+ *                    Menues gehen an den Prozess.
+ *    UI-Thread:      Menues, Leisten, Dialoge, Vorschaubilder.
+ *
+ *  MASSE
+ *    Am Modell wird in U = 1/100 Millimeter gerechnet (sdword), auf dem
+ *    Blatt in Punkten mit 16 Bit Nachkomma (WWFixedAsDWord). PtFromU()
+ *    und UFromPt() rechnen mit dem Massstab der Zeichnung um (1:10
+ *    heisst: 10 cm Anlage sind 1 cm auf dem Papier).
+ *
+ *  Umlaute in C-Texten im GEOS-Zeichensatz: \212 = ae, \232 = oe,
+ *  \237 = ue, \247 = ss, \200 = Ae, \205 = Oe, \206 = Ue.
+ *
+ *  SPDX-License-Identifier: Apache-2.0
+ *  2026 (c) Johannes Moeller, Syhra
+ *
+ ***********************************************************************/
+
+@include <stdapp.goh>
+@include <spool.goh>
+@include <grobj.goh>
+@include <ruler.goh>
+@include <impex.goh>
+@include <spell.goh>
+@include <Objects/splineC.goh>
+@include <Objects/bitmapC.goh>
+@include <Objects/colorC.goh>
+@include <Objects/styles.goh>
+@include <Objects/vTextC.goh>
+@include <Objects/Text/tCtrlC.goh>
+@include <Objects/gViewCC.goh>
+@include <Objects/gEditCC.goh>
+@include <Objects/gToolCC.goh>
+@include <Objects/gDCtrlC.goh>
+#include <vm.h>
+#include <chunkarr.h>
+#include <token.h>
+#include <uDialog.h>
+#include <input.h>
+#include <char.h>
+#include <initfile.h>
+#include <Ansi/string.h>
+
+/***********************************************************************
+ *              Konstanten
+ ***********************************************************************/
+#define MANUF_ID        16506           /* Hersteller-ID von Johannes Moeller */
+#define DOC_TOKEN       "MOBD"          /* Kennung der Gleisplan-Dokumente */
+
+#define PROTO_MAJOR     1               /* Fassung des Dokumentformats */
+#define PROTO_MINOR     0
+
+#define RULER_SIZE      15              /* Breite der Lineale (Bildpunkte) */
+#define DEF_WIDTH       842             /* Vorgabe: DIN A4 quer (Punkte) */
+#define DEF_HEIGHT      595
+#define DEF_MARGIN      36              /* Vorgabe: Rand des Blatts */
+#define DEF_SCALE       10              /* Vorgabe: Zeichnung 1:10 */
+#define DEF_SYSTEM      3               /* Vorgabe: H0 Maerklin C-Gleis */
+
+/* ---- Werkzeuge der Leiste "Anlage" ---- */
+#define T_NONE          0               /* keins: GeoDraw-Werkzeug aktiv */
+#define T_TRACK         1               /* Gleisstueck einsetzen */
+#define T_FLEX          2               /* Flexgleis ziehen */
+#define T_BOARD         3               /* Anlagenplatte aufziehen */
+#define T_SYMBOL        4               /* Gebaeude, Landschaft ... */
+#define T_DIM           5               /* Mass ziehen */
+#define T_LIST          6               /* nur Werkzeuggruppe: Stueckliste */
+
+/* ---- Schalter im Menue Anlage (opts) ---- */
+#define OP_SNAP         0x0001          /* an offenen Gleisenden anschliessen */
+#define OP_ANGLE        0x0002          /* freie Gleise in 15-Grad-Schritten */
+#define OP_LABEL        0x0004          /* Artikelnummern anschreiben */
+#define OP_COLOR        0x0008          /* Gebaeude farbig */
+#define OP_DEFAULT      (OP_SNAP | OP_ANGLE | OP_LABEL | OP_COLOR)
+
+/* ---- Marken im Linienattribut (Ganzzahl der Gehrungsgrenze) ----
+ * Der Nachkommateil sagt, was es genau ist. */
+#define MARK_SYMBOL     203             /* erstes Teil eines Gebaeudes: Nummer */
+#define MARK_DIM        205             /* erstes Teil einer Masslinie */
+#define MARK_PIECE      220             /* erstes Ende eines Gleises: System * 256
+                                         * + Nummer des Stuecks */
+#define MARK_FLEX       221             /* erstes Ende eines Flexgleises: Laenge mm */
+#define MARK_END        222             /* weiteres Gleisende: Spurweite, beim
+                                         * Flexgleis + Radius / 4 mm * 16 */
+#define MARK_BOARD      223             /* Anlagenplatte */
+
+/* ---- Farben: Nummern in rgb[] ---- */
+#define C_NONE          0               /* keine Flaeche */
+#define C_WHT           1               /* weiss */
+#define C_WOOD          2               /* Holz, Feld */
+#define C_WATER         3               /* Glas */
+#define C_PLANT         4               /* Laub */
+#define C_GRAY          5               /* Beton */
+#define C_DARK          6               /* dunkle Teile */
+#define C_BLK           7               /* schwarz */
+#define C_BED           8               /* Schotter */
+#define C_NARROW        9               /* Bettung der Schmalspur und Spur G */
+#define C_ROOF          10              /* Ziegeldach */
+#define C_STONE         11              /* helle Flaechen, Anlagenplatte */
+#define C_GRASS         12              /* Wiese */
+#define C_DGREEN        13              /* Nadelbaum */
+#define C_LAKE          14              /* Wasser */
+#define C_ROAD          15              /* Asphalt */
+#define NCOLOR          16
+
+#define MAXEND          300             /* so viele offene Gleisenden */
+#define MAXSYS          16              /* Platz fuer Gleissysteme ... */
+#define MAXPIECE        32              /* ... mit je so vielen Stuecken */
+#define MAXSYM          64              /* Platz fuer Gebaeude */
+#define SNAP_PT         7               /* Fangweite in Punkten auf dem Blatt */
+#define ATTR_CHUNK      0x10            /* Attributtabelle in ihrem VM-Block */
+#define PREV_W          170             /* Groesse der Vorschaubilder */
+#define PREV_H          110
+
+/* Linienstaerken in Punkten als 16.16-Zahl: 0x10000 waere 1 Punkt */
+#define HAIRLINE        0x4000          /* 1/4 Punkt: Gebaeude, Masse */
+
+/***********************************************************************
+ *              Typen
+ ***********************************************************************/
+
+/* ein Punkt oder Vektor auf dem Blatt, in Punkten (16.16) */
+typedef struct {
+    WWFixedAsDWord x, y;
+} FPt;
+
+/* ein offenes Gleisende */
+typedef struct {
+    FPt  p;                             /* Lage auf dem Blatt */
+    FPt  d;                             /* Richtung nach aussen, Laenge 1 */
+    byte gauge;                         /* Spurweite G_... */
+} OpenEnd;
+
+/* Linienattribute eines Zeichenobjekts, wie sie die GrObj-Bibliothek
+ * wirklich ablegt. In grobj.goh steht hinter dem Linienstil noch ein
+ * Feld GOBLAE_drawMode, das es in der Bibliothek (grobj.def) nicht gibt;
+ * alles danach waere um ein Byte verschoben. Deshalb die eigene Fassung. */
+typedef struct {
+    StyleSheetElementHeader LA_style;
+    byte           LA_r, LA_g, LA_b;    /* Farbe */
+    LineEnd        LA_end;              /* Linienende LE_... */
+    LineJoin       LA_join;
+    WWFixed        LA_width;            /* Linienstaerke in Punkten */
+    SystemDrawMask LA_mask;             /* Raster, SDM_0 = keine Linie */
+    LineStyle      LA_lineStyle;
+    WWFixed        LA_miter;            /* Gehrungsgrenze: traegt die Marke */
+    byte           LA_type;             /* GOLAET_BASE */
+    byte           LA_info;             /* Pfeilspitzen */
+    byte           LA_arrowAngle;
+    byte           LA_arrowLength;
+    word           LA_reserved;
+} GLineAttr;
+
+/* Kopfblock (Map-Block) der Dokumentdatei */
+typedef struct {
+    VMBlockHandle  GMB_body;            /* Block mit Zeichenblatt, Attribut-
+                                         * verwalter und Linealen */
+    dword          GMB_width;           /* Blattbreite in Punkten */
+    dword          GMB_height;          /* Blatthoehe in Punkten */
+    PageLayout     GMB_layout;          /* Papierart und Ausrichtung */
+    PCMarginParams GMB_margins;         /* Seitenraender */
+} GMapBlock;
+
+/***********************************************************************
+ *              Klassen
+ ***********************************************************************/
+
+/* Diese Klasse gibt es in der GrObj-Bibliothek, sie fehlt aber in der
+ * Kopfdatei grobj.goh */
+@deflib grobj
+@class GrObjBothColorSelectorClass, ColorSelectorClass;
+@default GCI_output = (TO_APP_TARGET);
+@default GI_states = (@default | GS_ENABLED);
+@endc
+@endlib
+
+/* Prozess: nimmt alle Befehle aus Menue und Leiste "Anlage" an */
+@class GProcessClass, GenProcessClass;
+    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_TOOL;
+    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_SYSTEM;
+    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_PIECE;
+    @message void MSG_GP_PIECE_QUERY(optr list = cx:dx, word item = bp);
+    @message void MSG_GP_OPEN_TRACK();          /* Knopf "Gleise..." */
+    @message void MSG_GP_TURN();                /* "Wenden" */
+    @message void MSG_GP_APPEND();              /* "Anfuegen" */
+    @message void MSG_GP_CUSTOM_STR();          /* Dialog "Gleis nach Mass" */
+    @message void MSG_GP_CUSTOM_CUR();
+    @message void MSG_GP_OVAL();                /* Dialog "Oval einsetzen" */
+    @message void MSG_GP_BOARD_APPLY();         /* Dialog "Platte nach Mass" */
+    @message void MSG_GP_SLOPE();               /* Dialog "Steigung berechnen" */
+    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_SNAP;
+    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_GRID;
+    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_SCALE;
+    @message (GEN_BOOLEAN_GROUP_APPLY_MSG) MSG_GP_SET_OPTS;
+    @message (GEN_VALUE_APPLY_MSG) MSG_GP_SET_MINR;
+    @message void MSG_GP_LIST_UPDATE();         /* Dialog "Stueckliste" */
+    @message void MSG_GP_LIST_INSERT();
+    @message void MSG_GP_OPEN_LIST();           /* Knopf "Stueckliste..." */
+    @message void MSG_GP_OPEN_SYM();            /* Knopf "Gebaeude..." */
+    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_CATEGORY;
+    @message void MSG_GP_SYM_QUERY(optr list = cx:dx, word item = bp);
+    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_SYMBOL;
+    @message (GEN_VALUE_APPLY_MSG) MSG_GP_SET_ROT;
+    @message (GEN_VALUE_APPLY_MSG) MSG_GP_SET_SYM_W;
+    @message (GEN_VALUE_APPLY_MSG) MSG_GP_SET_SYM_H;
+    @message void MSG_GP_SYNC_UI();             /* Anzeige nach dem Dokument stellen */
+@endc;
+
+/* Dokument (laeuft im Prozess-Thread) */
+@class GDocumentClass, GenDocumentClass;
+@endc;
+
+/* Fenster eines Dokuments: blendet die Lineale ein und aus */
+@class GDisplayClass, GenDisplayClass;
+    @message void MSG_GD_UPDATE_RULERS(word attrs = cx);
+@endc;
+
+/* Zeichenblatt: GrObjBody mit den Werkzeugen der Leiste "Anlage". Massstab
+ * und Gleissystem stehen als Objektvariablen im Blatt und damit in der
+ * Dokumentdatei. */
+@class GBodyClass, GrObjBodyClass;
+    @instance word GBI_scale = DEF_SCALE;
+    @instance word GBI_system = DEF_SYSTEM;
+@endc;
+
+/* Werkzeugkopf: merkt, wenn der Benutzer ein GeoDraw-Werkzeug waehlt */
+@class GHeadClass, GrObjHeadClass;
+@endc;
+
+/* Vorschau in den Fenstern "Gleise" und "Gebaeude und Landschaft" */
+@class GPrevClass, VisContentClass;
+    /* Gleis:   sym = System * 256 + Stueck, w = Ende, das anschliesst
+     * Gebaeude: sym = Nummer, w und h = Laenge und Breite in mm */
+    @message void MSG_GV_SHOW(word sym = cx, word w = dx, word h = bp);
+    @instance Boolean GVI_track = FALSE;        /* TRUE: zeigt Gleise */
+    @instance word GVI_sym = 0;
+    @instance word GVI_w = 0;
+    @instance word GVI_h = 0;
+@endc;
+
+/* Steuerung fuer eine Werkzeuggruppe der Leiste "Anlage" (gctrl.goh) */
+@class GPlanControlClass, GenControlClass;
+    @message void MSG_GPC_SHOW_TOOL(word tool = cx);    /* Knopf ein/aus */
+    @message void MSG_GPC_SHOW_SYSTEM(word sys = cx);   /* Liste stellen */
+    @instance word GPCI_tool = T_NONE;          /* welches Werkzeug T_... */
+    @default GI_states = @default | GS_ENABLED;
+@endc;
+
+@classdecl GProcessClass, neverSaved;
+@classdecl GDocumentClass;
+@classdecl GDisplayClass;
+@classdecl GBodyClass;
+@classdecl GHeadClass;
+@classdecl GPrevClass;
+@classdecl GPlanControlClass;
+
+/***********************************************************************
+ *              Globale Variablen (Prozess-Thread)
+ ***********************************************************************/
+static const byte rgb[NCOLOR][3] = {    /* Rot, Gruen, Blau zu C_... */
+    { 255, 255, 255 }, { 255, 255, 255 }, { 240, 214, 170 },
+    { 190, 218, 240 }, { 176, 222, 168 }, { 221, 221, 221 },
+    { 96, 96, 96 },    { 0, 0, 0 },       { 205, 205, 205 },
+    { 226, 205, 170 }, { 214, 92, 66 },   { 250, 244, 226 },
+    { 214, 238, 196 }, { 110, 168, 100 }, { 160, 200, 236 },
+    { 176, 176, 184 }
+};
+
+static optr  gBody    = NullOptr;       /* Zeichenblatt des aktiven Dokuments */
+static optr  undoLast = NullOptr;       /* letztes Objekt vor dem Schritt, siehe gobj.goh */
+static word  gScale   = DEF_SCALE;      /* sein Massstab (10 = 1:10) */
+
+static word  curTool  = T_NONE;         /* Werkzeug der Leiste "Anlage" T_... */
+static Boolean toolBusy = FALSE;        /* wir stellen gerade selbst um */
+
+static word  curSys   = DEF_SYSTEM;     /* Gleissystem, Nummer in systems[] */
+static word  curPiece = 0;              /* gewaehltes Stueck dieses Systems */
+static word  attEnd   = 0;              /* sein Ende, das angeschlossen wird */
+static word  curveEnd = 0;              /* dasselbe fuer Boegen: 0 rechts, 1 links */
+static word  minR     = 358;            /* Mindestradius fuer Flexgleis in mm */
+
+static word  snapMm   = 10;             /* Fangraster fuer Lagen und Laengen */
+static word  gridMm   = 100;            /* sichtbares Gitter, 0 = keins */
+static word  opts     = OP_DEFAULT;
+
+static word  symCat   = 0;              /* Gebaeude: Gruppe, Nummer ... */
+static word  symId    = 0;
+static word  symW     = 0;              /* ... Laenge und Breite in mm */
+static word  symH     = 0;
+static word  symRot   = 0;              /* ... Drehung in Grad */
+
+/* Ergebnis von CollectEnds(): offene Gleisenden und Zaehler */
+static OpenEnd ends[MAXEND];
+static word  nEnds    = 0;
+static word  nJoints  = 0;              /* geschlossene Verbindungen */
+static word  pieceCount[MAXSYS][MAXPIECE];
+static word  flexCount[MAXSYS];         /* Flexgleise je Spurweite ... */
+static dword flexLen[MAXSYS];           /* ... und ihre Laenge in mm */
+static word  flexMinR = 0xffff;         /* kleinster Radius in mm */
+static dword trackLen = 0;              /* Laenge aller Gleise in mm */
+static word  symCount[MAXSYM];
+
+/* hier geht es mit "Anfuegen" weiter */
+static FPt   lastEnd  = { 0, 0 };
+static FPt   lastDir  = { 0x10000, 0 };
+static byte  lastGauge = 0;
+static Boolean haveLast = FALSE;
+static FPt   freeDir  = { 0x10000, 0 }; /* Richtung frei liegender Gleise */
+
+/***********************************************************************
+ *              Programmobjekt
+ ***********************************************************************/
+@start AppResource;
+
+@object GenApplicationClass GApp = {
+    GI_visMoniker = list { @GTextMoniker, @GLargeIconMoniker,
+                           @GSmallIconMoniker, @GTinyIconMoniker,
+                           @GMiniIconMoniker };
+    GI_comp = @GDPrimary;
+    GAI_appLevel = UIIL_ADVANCED;       /* alle Funktionen von GeoDraw */
+    gcnList(MANUFACTURER_ID_GEOWORKS, GAGCNLT_WINDOWS) = @GDPrimary;
+    gcnList(MANUFACTURER_ID_GEOWORKS, MGCNLT_APP_STARTUP) = @GDDocControl;
+    gcnList(MANUFACTURER_ID_GEOWORKS, MGCNLT_ACTIVE_LIST) =
+        @GDDocControl, @GDDisplayControl, @GDViewControl,
+        @GDRulerShowControl, @GDTabs;
+    gcnList(MANUFACTURER_ID_GEOWORKS, GAGCNLT_STARTUP_LOAD_OPTIONS) =
+        @GDToolControl;
+    /* Diese Steuerungen laden ihre Einstellungen selbst */
+    gcnList(MANUFACTURER_ID_GEOWORKS, GAGCNLT_SELF_LOAD_OPTIONS) =
+        @GDDocControl, @GDDisplayControl, @GDStyleSheetControl,
+        @GDEditControl, @GDDuplicateControl, @GDPasteInsideControl,
+        @GDViewControl, @GDPrintControl, @GDPageSizeControl,
+        @GDRulerShowControl, @GDRulerTypeControl, @GDGridControl,
+        @GDGuideControl, @GDBitmapFormat, @GDConvertControl,
+        @GDNudgeControl, @GDMoveInsideControl, @GDGroupControl,
+        @GDArcControl, @GDAlignControl, @GDObscure, @GDTransformControl,
+        @GDInstructionControl, @GDLocks, @GDDefaultAttrs, @GDRotateControl,
+        @GDScaleControl, @GDHideShowControl, @GDDraftModeControl,
+        @GDCustomShapeControl, @GDDuplicateMany, @GDDuplicateCustom,
+        @GDSkewControl, @GDAlignGridControl, @GDHandleControl,
+        @GDDepthControl, @GDFlipControl, @GDCreateControl, @GDAreaColor,
+        @GDAreaAttr, @GDBackAttr, @GDBothColor, @GDBackColor,
+        @GDGradStart, @GDGradEnd, @GDGradFill, @GDLineColor, @GDLineAttr,
+        @GDGrObjToolControl, @GDBitmapToolControl, @GDImportControl,
+        @GDExportControl, @GDSplinePoint, @GDSplineOpenClose,
+        @GDSplineSmooth, @GDFontControl, @GDTextStyleControl,
+        @GDSizeControl, @GDCharFG, @GDFontAttr, @GDCharBG, @GDJustControl,
+        @GDParaSpacing, @GDLineSpacing, @GDParaBG, @GDMargins, @GDTabs,
+        @GDDefTabs, @GDBorder, @GDBorderColor, @GDHyphen, @GDTextStyles,
+        @GDSpellControl, @GDSearchControl,
+        @GPTrackControl, @GPFlexControl, @GPBoardControl,
+        @GPSymbolControl, @GPDimControl, @GPListControl;
+    ATTR_GEN_INIT_FILE_CATEGORY = "Modelleisenbahn";
+    ATTR_GEN_APPLICATION_PRINT_CONTROL = @GDPrintControl;
+    ATTR_GEN_HELP_FILE = "Modelleisenbahn Hilfe";
+}
+
+@visMoniker GTextMoniker = "Modelleisenbahn";
+
+@end AppResource;
+
+@start ICONRESOURCE, data;
+/* Symbole der Gleisplan-Dokumente im GeoManager */
+@visMoniker GDocMonikerList = list { @GDocLargeIconMoniker,
+                                     @GDocSmallIconMoniker,
+                                     @GDocTinyIconMoniker,
+                                     @GDocMiniIconMoniker };
+@include "gicon.goh"
+@include "glogo.goh"
+@end ICONRESOURCE;
+
+/***********************************************************************
+ *              Hauptfenster
+ ***********************************************************************/
+@start Interface;
+
+@object GenPrimaryClass GDPrimary = {
+    GI_comp = @GDFileMenu, @GDEditControl, @GDViewControl, @GDOptionsMenu,
+              @GPPlanMenu, @GDTransformMenu, @GDArrangeMenu, @GDAttrMenu,
+              @GDTextMenu, @GDDisplayControl,
+              @GDTopBar, @GPPlanBar, @GDMiddle, @GPStatusLine, @GDBottomBar,
+              @GDGrObjToolControl, @GDBitmapToolControl, @GPControls,
+              @GDAboutDialog;
+    HINT_PRIMARY_FULL_SCREEN;
+    HINT_CUSTOM_CHILD_SPACING = (SST_PIXELS | 2);
+    ATTR_GEN_HELP_CONTEXT = "TOC";
+}
+/* linke Leiste, Dokumentfenster, rechte Leiste */
+@object GenInteractionClass GDMiddle = {
+    GI_comp = @GDLeftBar, @GDDisplayGroup, @GDRightBar;
+    HINT_ORIENT_CHILDREN_HORIZONTALLY;
+    HINT_EXPAND_WIDTH_TO_FIT_PARENT;
+    HINT_EXPAND_HEIGHT_TO_FIT_PARENT;
+}
+@object GenDisplayGroupClass GDDisplayGroup = {
+    HINT_DEFAULT_FOCUS;
+    HINT_DEFAULT_TARGET;
+    HINT_INITIAL_SIZE = { SST_PCT_OF_FIELD_WIDTH | PCT_70,
+                          SST_PCT_OF_FIELD_HEIGHT | PCT_55, 0 };
+    HINT_DISPLAY_GROUP_FULL_SIZED_IF_TRANSPARENT_DOC_CTRL_MODE;
+}
+
+/* Info-Fenster wie bei Rechner, Klavier und Notensatz */
+@object GenInteractionClass GDAboutDialog = {
+    GI_visMoniker = "Info \237ber Modelleisenbahn";
+    GI_comp = @GDAbout1, @GDAbout2, @GDAboutLogo, @GDAbout4, @GDAbout5,
+              @GDAboutOK;
+    GII_visibility = GIV_DIALOG;
+    GII_attrs = @default | GIA_MODAL | GIA_NOT_USER_INITIATABLE;
+    HINT_CENTER_CHILDREN_HORIZONTALLY;
+}
+@object GenGlyphClass GDAbout1 = { GI_visMoniker = "Modelleisenbahn"; }
+@object GenGlyphClass GDAbout2 = { GI_visMoniker = "Version 1.0"; }
+@object GenGlyphClass GDAboutLogo = { GI_visMoniker = list { @MAboutLogo }; }
+@object GenGlyphClass GDAbout4 = { GI_visMoniker = "2026 \251 by M\232llerjaner"; }
+@object GenGlyphClass GDAbout5 = { GI_visMoniker = "Johannes M\232ller, Syhra"; }
+@object GenTriggerClass GDAboutOK = {
+    GI_visMoniker = @VMO_CANCEL, "OK";
+    GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE;
+    HINT_SEEK_REPLY_BAR;
+    HINT_DEFAULT_DEFAULT_ACTION;
+}
+
+@end Interface;
+
+@include "gdraw.goh"
+@include "gplan.goh"
+
+/***********************************************************************
+ *              Dokumentgruppe und Werkzeugkopf (Prozess-Thread)
+ ***********************************************************************/
+@start DocGroupUI;
+
+@object GenDocumentGroupClass GDDocGroup = {
+    GDGI_untitledName = "Neuer Gleisplan";
+    GDGI_genDocument = @GDocTemplate;
+    GDGI_genDisplayGroup = @GDDisplayGroup;
+    GDGI_genDisplay = @GDispTemplate;
+    GDGI_genView = @GMainView;
+    GDGI_documentControl = GDDocControl;
+    GDGI_protocolMajor = PROTO_MAJOR;
+    GDGI_protocolMinor = PROTO_MINOR;
+    GDGI_attrs = @default | GDGA_VM_FILE_CONTAINS_OBJECTS | GDGA_LARGE_CONTENT;
+}
+
+/* verwaltet das aktuelle Werkzeug fuer alle offenen Dokumente */
+@object GHeadClass GDHead = {
+    GH_currentTool = (ClassStruct *)&PointerClass;
+}
+
+@end DocGroupUI;
+
+/***********************************************************************
+ *              Vorlagen, die fuer jedes Dokument verdoppelt werden
+ ***********************************************************************/
+
+/* 1. Dokumentobjekt und Inhalt der beiden Lineale */
+@start DocTempUI;
+
+@object GDocumentClass GDocTemplate = {
+    GI_states = @default & ~GS_USABLE;  /* die Dokumentgruppe schaltet es ein */
+}
+
+@object RulerContentClass GHorizContent = {
+    VI_bounds = { 0, 0, DEF_WIDTH, RULER_SIZE };
+    VI_attrs = @default & ~VA_MANAGED;
+    VI_optFlags = @default & ~(VOF_GEOMETRY_INVALID | VOF_GEO_UPDATE_PATH);
+    VCI_geoAttrs = @default | VCGA_CUSTOM_MANAGE_CHILDREN;
+    VCNI_attrs = VCNA_SAME_HEIGHT_AS_VIEW | VCNA_LARGE_DOCUMENT_MODEL |
+                 VCNA_WINDOW_COORDINATE_MOUSE_EVENTS;
+}
+@object RulerContentClass GVertContent = {
+    VI_bounds = { 0, 0, RULER_SIZE, DEF_HEIGHT };
+    VI_attrs = @default & ~VA_MANAGED;
+    VI_optFlags = @default & ~(VOF_GEOMETRY_INVALID | VOF_GEO_UPDATE_PATH);
+    VCI_geoAttrs = @default | VCGA_CUSTOM_MANAGE_CHILDREN;
+    VCNI_attrs = VCNA_SAME_WIDTH_AS_VIEW | VCNA_LARGE_DOCUMENT_MODEL |
+                 VCNA_WINDOW_COORDINATE_MOUSE_EVENTS;
+}
+
+@end DocTempUI;
+
+/* 2. Fenster mit Linealen und Zeichenblatt (UI-Thread) */
+@start DispTempUI;
+
+@object GDisplayClass GDispTemplate = {
+    GI_states = @default & ~GS_USABLE;  /* wird erst im Fenster eingeschaltet */
+    GI_comp = @GViewGroup;
+    ATTR_GEN_DISPLAY_NOT_MINIMIZABLE;
+    HINT_SIZE_WINDOW_AS_RATIO_OF_PARENT = { SWSS_RATIO | PCT_80,
+                                            SWSS_RATIO | PCT_80 };
+}
+@object GenInteractionClass GViewGroup = {
+    GI_comp = @GTopGroup, @GBottomGroup;
+    HINT_ORIENT_CHILDREN_VERTICALLY;
+    HINT_MINIMIZE_CHILD_SPACING;
+    HINT_EXPAND_WIDTH_TO_FIT_PARENT;
+    HINT_EXPAND_HEIGHT_TO_FIT_PARENT;
+}
+@object GenInteractionClass GTopGroup = {
+    GI_comp = @GCornerView, @GHorizView;
+    HINT_ORIENT_CHILDREN_HORIZONTALLY;
+    HINT_MINIMIZE_CHILD_SPACING;
+    HINT_EXPAND_WIDTH_TO_FIT_PARENT;
+}
+@object GenInteractionClass GBottomGroup = {
+    GI_comp = @GVertView, @GMainView;
+    HINT_ORIENT_CHILDREN_HORIZONTALLY;
+    HINT_MINIMIZE_CHILD_SPACING;
+    HINT_EXPAND_WIDTH_TO_FIT_PARENT;
+    HINT_EXPAND_HEIGHT_TO_FIT_PARENT;
+}
+/* leere Ecke zwischen den Linealen */
+@object GenViewClass GCornerView = {
+    GI_attrs = @default & ~GA_TARGETABLE;
+    GVI_attrs = @default | GVA_SAME_COLOR_AS_PARENT_WIN;
+    GVI_horizAttrs = @default | GVDA_NO_LARGER_THAN_CONTENT;
+    GVI_vertAttrs = @default | GVDA_NO_LARGER_THAN_CONTENT;
+    GVI_docBounds = { 0, 0, RULER_SIZE, RULER_SIZE };
+    HINT_FIXED_SIZE = { SST_PIXELS | RULER_SIZE, SST_PIXELS | RULER_SIZE, 0 };
+}
+@object RulerViewClass GHorizView = {
+    GVI_docBounds = { 0, 0, DEF_WIDTH, RULER_SIZE };
+    GVI_vertLink = @GMainView;
+    HINT_FIXED_SIZE = { 0, SST_PIXELS | RULER_SIZE, 0 };
+}
+@object RulerViewClass GVertView = {
+    GVI_docBounds = { 0, 0, RULER_SIZE, DEF_HEIGHT };
+    GVI_horizLink = @GMainView;
+    RVI_attrs = @default & ~RVA_HORIZONTAL;
+    HINT_FIXED_SIZE = { SST_PIXELS | RULER_SIZE, 0, 0 };
+}
+/* das Blatt selbst */
+@object GenViewClass GMainView = {
+    GI_attrs = @default | GA_TARGETABLE;
+    GVI_attrs = @default | GVA_CONTROLLED | GVA_DRAG_SCROLLING |
+                GVA_WINDOW_COORDINATE_MOUSE_EVENTS | GVA_DONT_SEND_KBD_RELEASES;
+    GVI_horizAttrs = @default | GVDA_SCROLLABLE | GVDA_NO_LARGER_THAN_CONTENT;
+    GVI_vertAttrs = @default | GVDA_SCROLLABLE | GVDA_NO_LARGER_THAN_CONTENT;
+    GVI_increment = { 40, 40 };
+    GVI_docBounds = { 0, 0, DEF_WIDTH, DEF_HEIGHT };
+    GVI_horizLink = @GVertView;
+    GVI_vertLink = @GHorizView;
+    HINT_DEFAULT_TARGET;
+    HINT_DEFAULT_FOCUS;
+}
+
+@end DispTempUI;
+
+/* 3. Zeichenblatt, Attributverwalter und Lineale: stehen in der Datei */
+@start BodyTempUI, notDetachable;
+
+@object GBodyClass GBodyTemplate = {
+    GBI_bounds = { 0, 0, DEF_WIDTH, DEF_HEIGHT };
+    GBI_goam = @GGoamTemplate;
+    GBI_ruler = @GHorizRuler;
+}
+@object GrObjAttributeManagerClass GGoamTemplate = {
+    GOAMI_bodyList = @GGoamBodyList;
+}
+@chunkArray optr GGoamBodyList = { @GBodyTemplate };
+
+/* waagrechtes Lineal: fuehrt Gitter, Hilfslinien und Einheit */
+@object VisRulerClass GHorizRuler = {
+    VI_bounds = { 0, 0, DEF_WIDTH, RULER_SIZE };
+    VI_attrs = @default & ~VA_MANAGED;
+    VI_optFlags = @default & ~(VOF_GEOMETRY_INVALID | VOF_GEO_UPDATE_PATH);
+    VRI_rulerAttrs = VRA_HORIZONTAL | VRA_MASTER | VRA_SHOW_MOUSE |
+                     VRA_SHOW_GUIDES | VRA_SHOW_GRID;
+    VRI_type = VRT_CENTIMETERS;
+    VRI_constrainStrategy = VRCS_SNAP_TO_GUIDES_X | VRCS_SNAP_TO_GUIDES_Y;
+    VRI_grid = { { 0x58b9, 28 }, { 0x58b9, 28 } };      /* 1 cm = 28,3465 Punkt */
+    VRI_slave = @GVertRuler;
+}
+@object VisRulerClass GVertRuler = {
+    VI_bounds = { 0, 0, RULER_SIZE, DEF_HEIGHT };
+    VI_attrs = @default & ~VA_MANAGED;
+    VI_optFlags = @default & ~(VOF_GEOMETRY_INVALID | VOF_GEO_UPDATE_PATH);
+    VRI_rulerAttrs = VRA_SHOW_MOUSE | VRA_SHOW_GUIDES;
+    VRI_type = VRT_CENTIMETERS;
+    VRI_constrainStrategy = VRCS_SNAP_TO_GUIDES_Y;
+}
+
+@end BodyTempUI;
+
+/***********************************************************************
+ *              Programmteile
+ ***********************************************************************/
+@include "gdoc.goh"
+@include "gmath.goh"
+@include "gtrack.goh"
+@include "gobj.goh"
+@include "gsym.goh"
+@include "gliste.goh"
+@include "gtool.goh"
+@include "gcmd.goh"
+@include "gctrl.goh"

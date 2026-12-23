@@ -1,0 +1,125 @@
+# Modelleisenbahn für FreeGEOS
+
+Gleispläne für die Modelleisenbahn entwerfen – unter FreeGEOS (PC/GEOS 2.x und
+neuer). Modelleisenbahn enthält die Werkzeuge, Menüs und Leisten von GeoDraw und
+dazu das Menü und die Leiste **Anlage**.
+
+![Ovale mit Ausweichgleis](bilder/ovale.png)
+
+[Gleisstücke](bilder/gleise.png) · [Gebäude und Landschaft](bilder/gebaeude.png) ·
+[Symbole](icon/vorschau.png) – die Bilder sind aus den Tabellen des Programms
+berechnet, keine Bildschirmfotos.
+
+> **Stand:** Version 1.0 ist übersetzt, die Gleisgeometrie ist nachgerechnet. Im
+> laufenden FreeGEOS ist sie noch nicht erprobt. Bitte zuerst mit der
+> Fehlerprüf-Version `MOBAHNEC.GEO` ausprobieren.
+
+## Installation
+
+`MOBAHN.GEO` (oder für das EC-System `MOBAHNEC.GEO`) aus dem Ordner `fertig` in
+den Ordner `WORLD` der FreeGEOS-Installation kopieren.
+
+## Spurweiten und Gleissysteme
+
+| Spur | Schienenabstand | Maßstab | Gleise |
+|---|---|---|---|
+| Z | 6,5 mm | 1:220 | Märklin mini-club |
+| N | 9 mm | 1:160 | Fleischmann piccolo |
+| TT | 12 mm | 1:120 | Tillig Modellgleis |
+| H0 | 16,5 mm | 1:87 | Märklin C-Gleis, Märklin K-Gleis, Piko A-Gleis, Roco Line |
+| H0e | 9 mm | 1:87 | Roco, Weichen von Tillig |
+| H0m | 12 mm | 1:87 | Weichen von Tillig, sonst Flexgleis |
+| S | 22,5 mm | 1:64 | freie Maße, kein Herstellersystem |
+| 0 | 32 mm | 1:45 | Lenz |
+| 1 | 45 mm | 1:32 | Märklin |
+| G | 45 mm | 1:22,5 | Piko |
+
+Mehrere Spurweiten auf einem Blatt sind möglich. Verbunden werden nur Gleise
+derselben Spurweite. Andere Gleise lassen sich mit *Gleis nach Maß* eintippen.
+
+## In fünf Schritten zum Gleisplan
+
+1. **Spurweite** in der Leiste wählen.
+2. **Platte** aufziehen oder *Platte nach Maß* (cm). Mehrere Platten ergeben
+   L- und U-Formen.
+3. *Anlage → Oval einsetzen* als Anfang – oder **Gleise …**: Stück wählen, ins
+   Blatt klicken. An ein offenes Gleisende geklickt, rastet es dort ein.
+   **Anfügen** setzt das gewählte Stück ohne Maus an das letzte Gleis.
+4. **Flexgleis** von einem Gleisende zum anderen ziehen: Es schließt ohne Knick
+   an. Die Statuszeile zeigt den Radius und warnt, wenn er zu eng ist.
+5. **Gebäude …** setzen, dann **Stückliste …** ansehen und drucken.
+
+## Menü und Leiste Anlage
+
+| Befehl | Wirkung |
+|---|---|
+| Gleis | gewähltes Stück einsetzen; beim Ziehen bestimmt die Maus links/rechts bzw. die Richtung |
+| Wenden | anderes Ende anschließen: Bogen links/rechts, Weiche von Spitze, Stamm oder Abzweig |
+| Anfügen | Stück an das zuletzt gesetzte Gleis setzen |
+| Flexgleis | Bogen oder Gerade frei ziehen, Lücken schließen |
+| Gleis nach Maß | Gerade (mm) oder Bogen (Radius, Winkel) eintippen |
+| Oval einsetzen | Kreis oder Oval, auf Wunsch mit Ausweichgleis |
+| Platte | Anlagenplatte, immer ganz hinten |
+| Gebäude und Landschaft | 63 Stücke in 6 Gruppen, Größe passend zur Spurweite |
+| Maß | Maßlinie in cm |
+| Stückliste und Prüfung | Artikelnummern mit Anzahl, Flexgleis, Streckenlänge, offene Gleisenden, Lücken, kleinster Radius; auf Wunsch ins Blatt |
+| Steigung berechnen | Rampe und Gleiswendel |
+| Maßstab der Zeichnung | 1:1 bis 1:50, rechnet auf Wunsch um |
+
+Ein zweiter Klick auf das Werkzeug oder Esc führt zum Zeiger zurück.
+
+**Leiste umbauen:** Gleis, Flexgleis, Platte, Gebäude, Maß und Stückliste sind
+sechs eigene Werkzeuggruppen. Unter *Optionen → Werkzeugleisten einrichten*
+lässt sich jede in eine andere Leiste oder in den schwebenden Werkzeugkasten
+setzen. *Optionen → Einstellungen sichern* merkt sich die Anordnung.
+
+**Gut zu wissen**
+
+- 1:10 heißt: 10 cm Anlage sind 1 cm Papier. DIN A4 quer reicht für etwa
+  3 × 2 m. 1:1 ergibt Schablonen in wirklicher Größe.
+- Gleisenden gelten bis 2 mm Abstand als verbunden.
+- Gleise sind gewöhnliche Gruppen: verschieben, drehen, spiegeln und kopieren
+  wie in GeoDraw. Nur *Gruppierung aufheben* macht sie für das Programm
+  unkenntlich.
+- Ein Maßstabwechsel lässt sich nicht mit *Rückgängig* zurücknehmen.
+
+## Zu den Gleismaßen
+
+Längen, Radien und Winkel stammen aus Unterlagen der Hersteller und aus
+Händlerangaben. Wo das gerade Stück einer Weiche nicht angegeben ist, ergibt es
+sich aus dem Parallelgleisabstand. Steht statt einer Artikelnummer eine
+Bezeichnung (z. B. „EW2 re“), ließ sich die Nummer nicht sicher ermitteln.
+Kreuzungen sind mit zwei gleich langen Strängen angenommen. Vor dem Kauf bitte
+mit dem Katalog vergleichen.
+
+## Technik
+
+- `mobahn.goc` Klassen und Oberfläche, `gdraw.goh` GeoDraw-Teil, `gplan.goh`
+  Menü/Leiste/Dialoge Anlage, `gtrack.goh` Gleissysteme und Geometrie,
+  `gobj.goh` Zeichenobjekte und Gleisenden, `gtool.goh` Mauswerkzeuge,
+  `gcmd.goh` Befehle, `gsym.goh` Gebäude, `gliste.goh` Stückliste und Maßstab,
+  `gctrl.goh` Werkzeuggruppen, `gdoc.goh` Dokument und Druck, `gmath.goh`
+  Umrechnung.
+- Einstieg in den Quelltext: Der Kopf von `mobahn.goc` erklärt Aufbau und Ablauf
+  am Beispiel „Gleis ansetzen“.
+- Neues Gleisstück oder System: siehe Kopf von `gtrack.goh`.
+- `tools/make_icon.py` erzeugt die Symbole, `tools/pruefe_tasten.py` prüft die
+  unterstrichenen Buchstaben der Menüs.
+- Kennung MOBA, Dokumente MOBD, Hersteller-ID 16506.
+- Grundlage: [GeoGrundriss](https://github.com/JMGeithain/freegeos-geogrundriss) 1.1.
+
+## Bauen
+
+Mit dem FreeGEOS-SDK (bluewaysw/pcgeos, CI-latest) und Open Watcom 2:
+
+```
+cp -r Modelleisenbahn $LOCAL_ROOT/Appl/Modelleisenbahn
+cd $LOCAL_ROOT/Appl/Modelleisenbahn
+mkmf && pmake depend
+pmake mobahn.geo mobahnec.geo
+```
+
+---
+
+2026 © Johannes Möller, Syhra · Apache-2.0 · Marken- und Produktnamen gehören
+ihren Inhabern.
