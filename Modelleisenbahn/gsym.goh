@@ -295,6 +295,12 @@ static const SymEl e62[] = {      /* Zimmertuer */
     L(0,0,0,100), L(0,100,18,97), L(18,97,40,90), L(40,90,62,76),
     L(62,76,80,58), L(80,58,93,36), L(93,36,100,0), L(0,0,100,0), END };
 
+/* Die Haupttabelle der Gebaeude und Landschaftsstuecke: Eine Zeile je
+ * Stueck mit Gruppe, ueblicher Groesse und der Formenliste oben. Die
+ * Zeilennummer ist die Kennung - sie steht in gespeicherten Plaenen
+ * und in der Namensliste an derselben Stelle; neue Stuecke darum nur
+ * am Ende anfuegen. Die Groesse wird beim Waehlen an die Spurweite
+ * angepasst (SymSize), damit ein Haus zu H0 und zu N passt. */
 static const SymDef syms[] = {
     { 0,  400,  130, e00 },
     { 0,  120,   70, e01 },
@@ -597,6 +603,10 @@ DrawPreview(GStateHandle gs, word id, word k)
 }
 
 /* Vorschau zeichnen: Gleis oder, mittig mit 8 Bildpunkten Rand, Gebaeude */
+/* Vorschau zeichnen: Beim Gleis-Fenster das Stueck selbst, sonst das
+ * Gebaeude mittig mit 8 Bildpunkten Rand und ohne Verzerrung. Ge-
+ * zeichnet wird mit denselben Routinen wie ins Blatt, nur auf den
+ * Bildschirm statt in eine Grafikfolge. */
 @method GPrevClass, MSG_VIS_DRAW
 {
     word  aw = PREV_W - 16, ah = PREV_H - 16;

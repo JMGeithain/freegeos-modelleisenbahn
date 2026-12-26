@@ -20,6 +20,15 @@
  ***********************************************************************/
 
 /* Werkzeug gewaehlt; nochmal geklickt = nichts gewaehlt = ausschalten */
+/* Lesehilfe: Hier laufen alle Befehle aus Menue, Leiste und Dialogen
+ * zusammen (Prozess-Thread). Die Oberflaeche in gplan.goh (Menue und Leiste)
+ * schickt nur Nachrichten MSG_GP_...; jede Methode unten ist die
+ * Antwort auf eine davon. Der augenblickliche Stand (Werkzeug, Arten,
+ * Masse, Vorgaben) steht in den Variablen der Hauptdatei, nicht in
+ * den Objekten der Oberflaeche - darum muss der Prozess beide Seiten
+ * gleichstellen, wenn sich etwas aendert (MSG_GP_SYNC_UI).
+ * Fast jede Methode prueft zuerst gBody: Ohne offenes Blatt gibt es
+ * nichts zu tun, auch wenn ein Knopf noch bedienbar war. */
 @method GProcessClass, MSG_GP_SET_TOOL
 {
     SetTool((numSelections == 0) ? T_NONE : selection);
@@ -72,6 +81,12 @@ UseSystem(word sys)
 }
 
 /* andere Spurweite gewaehlt; sie wird mit dem Gleisplan gespeichert */
+/* Spurweite und Gleissystem gehoeren zum Plan und werden mitge-
+ * speichert: UseSystem stellt Fenster, Leiste, Mindestradius und
+ * Gebaeudegroessen auf das gewaehlte System um, damit nicht Gleise
+ * einer Spurweite mit Gebaeuden einer anderen gemischt werden. Die
+ * Liste im Fenster "Gleise" fragt ihre Zeilen einzeln ab
+ * (MSG_GP_PIECE_QUERY), wie beim Katalog der Gebaeude. */
 @method GProcessClass, MSG_GP_SET_SYSTEM
 {
     GBodyInstance *bi;
@@ -184,6 +199,15 @@ ReadScale(void)
     return s;
 }
 
+/* Schritte beim Massstabwechsel: erst den alten Wert aus dem Blatt
+ * lesen (er gehoert zum Dokument und wird mitgespeichert), dann -
+ * nur wenn schon etwas gezeichnet ist - fragen, ob die Zeichnung
+ * umgerechnet werden soll. Abbrechen laesst alles beim alten und
+ * stellt die Auswahl in Menue und Leiste zurueck. Erst danach wird
+ * der neue Wert ueberall eingetragen: ins Blatt (mitgespeichert),
+ * ins Gitter und in die Oberflaeche; wo es einen Plankopf gibt,
+ * wird auch der neu gezeichnet. Die Rueckgaengig-Liste wird geleert,
+ * weil ihre alten Schritte zum neuen Massstab nicht mehr passen. */
 @method GProcessClass, MSG_GP_SET_SCALE
 {
     word old, ans;
@@ -292,6 +316,12 @@ NextHook(void)
 }
 
 /* "Anfuegen": gewaehltes Stueck an das letzte Gleis setzen */
+/* Anfuegen ohne Maus: NextHook sucht die Stelle, an der es weiter-
+ * geht (Ende des letzten Gleises, sonst ein offenes Ende derselben
+ * Spurweite, auf leerem Blatt die Ausschnittmitte), HookPiece setzt
+ * das gewaehlte Stueck dort an, PlaceUndoable macht daraus einen
+ * Rueckgaengig-Schritt. Waehrend eines Mauszugs (dragging) ist das
+ * abgeschaltet, damit sich Maus und Knopf nicht ins Gehege kommen. */
 @method GProcessClass, MSG_GP_APPEND
 {
     if (!gBody || dragging || !NextHook()) return;
@@ -302,6 +332,12 @@ NextHook(void)
 /***********************************************************************
  *              Gleis nach Mass
  ***********************************************************************/
+/* Gleis nach Mass: Aus den eingetippten Werten wird ein Flexgleis
+ * gebaut, das in keiner Tabelle stehen muss. Die Dialogwerte kommen
+ * als 16.16-Zahlen (Ganzzahl im oberen Wort); sie werden in die
+ * interne Einheit U umgerechnet, an den Anschlusspunkt gedreht
+ * (Rot mit hookD) und wie ein normales Stueck eingesetzt. Passt das
+ * Mass nicht, kommt eine Meldung statt eines falschen Gleises. */
 /* Gerade oder Bogen mit eingetippten Massen; so lassen sich auch Gleise
  * bauen, die in keiner Tabelle stehen */
 static void _near
@@ -428,6 +464,14 @@ Fill(FPt *p, FPt *q)
  *              Als Bogen dient das im Fenster "Gleise" gewaehlte Stueck,
  *              wenn es einer ist, sonst der erste Bogen des Systems.
  ***********************************************************************/
+/* Kreis oder Oval als Anfang: Zuerst die Stuecke suchen (Bogen, der
+ * einen Halbkreis ergibt, Gerade, Weichen links/rechts - die rechte
+ * steht in der Tabelle immer hinter der linken), dann im Uhrzeiger-
+ * sinn Stueck fuer Stueck ansetzen (Step rueckt den Anschlusspunkt
+ * weiter). Mit Ausweichgleis gleichen Gegenboegen und Flexgleis die
+ * Weichenlaenge aus. Alles in einem Rueckgaengig-Schritt; am Ende
+ * raeumt ein angestelltes Neuzeichnen Griff-Reste weg, die zwischen
+ * den vielen Stuecken schon ins Fenster gemalt wurden. */
 @method GProcessClass, MSG_GP_OVAL
 {
     static const FPt right = { 0x10000, 0 };
@@ -539,6 +583,12 @@ PutPercent(char *p, dword height, dword length)
  *              Wendel: Strecke einer Umdrehung = 2 pi * Radius,
  *                      Hoehe je Umdrehung = lichte Hoehe samt Trasse.
  ***********************************************************************/
+/* Steigungsrechner: reine Rechnung ohne Zeichnung. Rampe und Wendel
+ * werden mit denselben Formeln geprueft (Hoehe durch Strecke; bei
+ * der Wendel ist die Strecke einer Umdrehung 2 pi mal Radius, hier
+ * ganzzahlig als 6283/1000 gerechnet). Ueberschreitet eine Steigung
+ * die eingetragene Obergrenze, kommt der Warntext aus StrSlope dazu;
+ * der Ergebnis-Text wird Stueck fuer Stueck zusammengesetzt. */
 @method GProcessClass, MSG_GP_SLOPE
 {
     char  buf[260], *p = buf;
@@ -578,6 +628,12 @@ ShowSymbol(void)
     @send GPYPreview::MSG_GV_SHOW(symId, symW, symH);
 }
 
+/* Ablauf im Auswahlfenster: Gruppe waehlen fuellt die Liste neu
+ * (MSG_GP_SET_CATEGORY), die Liste fragt Namen zeilenweise ab
+ * (MSG_GP_SYM_QUERY), ein Klick waehlt das Stueck und uebernimmt seine
+ * uebliche Groesse in die Felder und die Vorschau. Erst der Klick ins
+ * Blatt setzt es ein (gtool.goh); hier wird nur die Vorgabe gestellt,
+ * darum schaltet SelectSymbol gleich das passende Werkzeug ein. */
 /* Stueck waehlen: Groesse passend zur Spurweite, Werkzeug einschalten */
 static void
 SelectSymbol(word id, Boolean tool)
@@ -705,6 +761,10 @@ ShowList(void)
 
 /* Symbol der Dokumente eintragen, damit der GeoManager sie mit Bild
  * zeigt; Listen fuellen */
+/* Programmstart: Dokument-Symbol anmelden, Oberflaeche der Ober-
+ * klasse aufbauen lassen, Gleis- und Gebaeudeliste mit der ersten
+ * Gruppe fuellen und je ein Stueck vorwaehlen, damit Vorschauen und
+ * Felder nicht leer stehen. */
 @method GProcessClass, MSG_GEN_PROCESS_OPEN_APPLICATION
 {
     word n;
