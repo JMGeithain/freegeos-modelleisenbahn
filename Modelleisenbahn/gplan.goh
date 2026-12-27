@@ -550,7 +550,7 @@
     GIGI_applyMsg = MSG_GP_SET_PIECE;
     GDLI_queryMsg = MSG_GP_PIECE_QUERY;
     HINT_ITEM_GROUP_SCROLLABLE;
-    HINT_FIXED_SIZE = { SST_AVG_CHAR_WIDTHS | 38, SST_LINES_OF_TEXT | 11, 11 };
+    HINT_FIXED_SIZE = { SST_AVG_CHAR_WIDTHS | 46, SST_LINES_OF_TEXT | 11, 11 };
 }
 @object GenViewClass GPTView = {
     GVI_content = @GPTPreview;

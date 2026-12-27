@@ -8,7 +8,7 @@ GeoDraw und dazu das Menü und die Leiste "Anlage".
 INSTALLATION
   MOBAHN.GEO (oder MOBAHNEC.GEO für das Fehlerprüf-System) in den
   Ordner WORLD der FreeGEOS-Installation kopieren.
-  Version 1.0 ist in FreeGEOS 6.0 Beta 1 erprobt, 1.1 noch nicht.
+  Version 1.1 (MOBAHN.GEO) ist im laufenden FreeGEOS erprobt.
 
 SCHRITT FÜR SCHRITT
   1. Spurweite in der Leiste wählen.

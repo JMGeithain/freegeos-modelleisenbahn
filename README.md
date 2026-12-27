@@ -11,8 +11,10 @@ dazu das Menü und die Leiste **Anlage**.
 berechnet.
 
 > **Stand:** Version 1.1 mit 19 Gleissystemen. Die sechs neuen Systeme sind
-> nachgerechnet (Kreise, Ovale mit und ohne Ausweichgleis, Weichenverbindungen), die
-> Fassung 1.1 ist aber noch nicht im laufenden FreeGEOS erprobt. Version 1.0 wurde in
+> nachgerechnet (Kreise, Ovale mit und ohne Ausweichgleis, Weichenverbindungen), und im
+> laufenden FreeGEOS (Basebox, NC-Fassung, 27.12.2026) erprobt: Ovale mit Ausweichgleis in allen
+> sechs Systemen, Kreuzung ansetzen, Stückliste, Speichern und Öffnen, dazu ein Plan aus
+> Version 1.0. Die EC-Fassung 1.1 ist gebaut, aber nicht erprobt. Version 1.0 wurde in
 > FreeGEOS 6.0 Beta 1 (Basebox) erprobt: Ovale in H0 und N, Gleise ansetzen, verschieben
 > und drehen, Flexgleis, Platte, Gebäude, Maß, Stückliste, Rückgängig, Speichern, Öffnen,
 > Maßstabwechsel und Druck als PDF. Gleispläne aus 1.0 lassen sich weiter öffnen; ältere
