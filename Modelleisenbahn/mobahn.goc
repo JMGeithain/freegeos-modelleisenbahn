@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Modelleisenbahn 1.0 fuer FreeGEOS
+ *  PROJEKT:   Modelleisenbahn 1.0.1 fuer FreeGEOS
  *  DATEI:     mobahn.goc  -  Hauptdatei: Typen, Klassen, Variablen,
  *                            Programm- und Dokumentobjekte
  *
@@ -31,19 +31,19 @@
  *    und das Programm findet die Enden danach immer noch.
  *    Woran es seine Teile erkennt: Das Linienattribut traegt eine Marke,
  *    naemlich die Gehrungsgrenze (miterLimit), die bei einzelnen Linien
- *    sonst keine Wirkung hat. Siehe MARK_... und GetMark().
+ *    sonst keine Wirkung hat. Siehe MARKIND_... und GetMark().
  *
  *  SO LIEST MAN DEN QUELLTEXT AM BESTEN - Beispiel "Gleis ansetzen"
  *    1. Klick auf den Knopf Gleis: die Werkzeugleiste (gplan.goh) schickt
  *       MSG_GP_SET_TOOL an den Prozess; gcmd.goh ruft SetTool().
  *    2. Maustaste im Blatt gedrueckt: GBodyClass bekommt
  *       MSG_META_LARGE_START_SELECT (gtool.goh) und ruft ToolStart():
- *       CollectEnds() sammelt die offenen Gleisenden, FindEnd() sucht
- *       eines unter der Maus, HookPiece() setzt das Stueck dort an.
- *    3. Maus bewegt: MSG_META_LARGE_PTR -> ToolMove(): ChooseEnd()
+ *       CollectOpenEnds() sammelt die offenen Gleisenden, FindOpenEnd() sucht
+ *       eines unter der Maus, HookTrackPiece() setzt das Stueck dort an.
+ *    3. Maus bewegt: MSG_META_LARGE_PTR -> ToolMove(): ChooseAttachEnd()
  *       probiert aus, wie herum das Stueck am besten zur Maus passt.
  *    4. Maustaste losgelassen: MSG_META_LARGE_END_SELECT -> ToolEnd() ->
- *       Finish() -> AddTrack() (gobj.goh) legt die Gruppe in der
+ *       FinishDrag() -> AddTrackPiece() (gobj.goh) legt die Gruppe in der
  *       Dokumentdatei an.
  *    Die anderen Werkzeuge gehen denselben Weg, nur mit anderen Zweigen
  *    in den switch-Anweisungen.
@@ -122,34 +122,34 @@
 /***********************************************************************
  *              Konstanten
  ***********************************************************************/
-#define MANUF_ID        16506           /* Hersteller-ID von Johannes Moeller */
+#define MANUFACTURER_ID        16506           /* Hersteller-ID von Johannes Moeller */
 #define DOC_TOKEN       "MOBD"          /* Kennung der Gleisplan-Dokumente */
 
-#define PROTO_MAJOR     1               /* Fassung des Dokumentformats */
-#define PROTO_MINOR     0
+#define PROTOCOL_MAJOR     1               /* Fassung des Dokumentformats */
+#define PROTOCOL_MINOR     0
 
 #define RULER_SIZE      15              /* Breite der Lineale (Bildpunkte) */
-#define DEF_WIDTH       842             /* Vorgabe: DIN A4 quer (Punkte) */
-#define DEF_HEIGHT      595
-#define DEF_MARGIN      36              /* Vorgabe: Rand des Blatts */
-#define DEF_SCALE       10              /* Vorgabe: Zeichnung 1:10 */
-#define DEF_SYSTEM      3               /* Vorgabe: H0 Maerklin C-Gleis */
+#define DEFAULT_WIDTH       842             /* Vorgabe: DIN A4 quer (Punkte) */
+#define DEFAULT_HEIGHT      595
+#define DEFAULT_MARGIN      36              /* Vorgabe: Rand des Blatts */
+#define DEFAULT_SCALE       10              /* Vorgabe: Zeichnung 1:10 */
+#define DEFAULT_SYSTEM      3               /* Vorgabe: H0 Maerklin C-Gleis */
 
 /* ---- Werkzeuge der Leiste "Anlage" ---- */
-#define T_NONE          0               /* keins: GeoDraw-Werkzeug aktiv */
-#define T_TRACK         1               /* Gleisstueck einsetzen */
-#define T_FLEX          2               /* Flexgleis ziehen */
-#define T_BOARD         3               /* Anlagenplatte aufziehen */
-#define T_SYMBOL        4               /* Gebaeude, Landschaft ... */
-#define T_DIM           5               /* Mass ziehen */
-#define T_LIST          6               /* nur Werkzeuggruppe: Stueckliste */
+#define TOOL_NONE          0               /* keins: GeoDraw-Werkzeug aktiv */
+#define TOOL_TRACK         1               /* Gleisstueck einsetzen */
+#define TOOL_FLEX          2               /* Flexgleis ziehen */
+#define TOOL_BOARD         3               /* Anlagenplatte aufziehen */
+#define TOOL_SYMBOL        4               /* Gebaeude, Landschaft ... */
+#define TOOL_DIMENSION           5               /* Mass ziehen */
+#define TOOL_LIST          6               /* nur Werkzeuggruppe: Stueckliste */
 
-/* ---- Schalter im Menue Anlage (opts) ---- */
-#define OP_SNAP         0x0001          /* an offenen Gleisenden anschliessen */
-#define OP_ANGLE        0x0002          /* freie Gleise in 15-Grad-Schritten */
-#define OP_LABEL        0x0004          /* Artikelnummern anschreiben */
-#define OP_COLOR        0x0008          /* Gebaeude farbig */
-#define OP_DEFAULT      (OP_SNAP | OP_ANGLE | OP_LABEL | OP_COLOR)
+/* ---- Schalter im Menue Anlage (planOptions) ---- */
+#define OPTION_SNAP         0x0001          /* an offenen Gleisenden anschliessen */
+#define OPTION_ANGLE        0x0002          /* freie Gleise in 15-Grad-Schritten */
+#define OPTION_LABEL        0x0004          /* Artikelnummern anschreiben */
+#define OPTION_COLOR        0x0008          /* Gebaeude farbig */
+#define OPTION_DEFAULT      (OPTION_SNAP | OPTION_ANGLE | OPTION_LABEL | OPTION_COLOR)
 
 /* ---- Marken im Linienattribut (Ganzzahl der Gehrungsgrenze) ----
  * Der Nachkommateil sagt, was es genau ist. */
@@ -162,33 +162,33 @@
                                          * Flexgleis + Radius / 4 mm * 16 */
 #define MARK_BOARD      223             /* Anlagenplatte */
 
-/* ---- Farben: Nummern in rgb[] ---- */
-#define C_NONE          0               /* keine Flaeche */
-#define C_WHT           1               /* weiss */
-#define C_WOOD          2               /* Holz, Feld */
-#define C_WATER         3               /* Glas */
-#define C_PLANT         4               /* Laub */
-#define C_GRAY          5               /* Beton */
-#define C_DARK          6               /* dunkle Teile */
-#define C_BLK           7               /* schwarz */
-#define C_BED           8               /* Schotter */
-#define C_NARROW        9               /* Bettung der Schmalspur und Spur G */
-#define C_ROOF          10              /* Ziegeldach */
-#define C_STONE         11              /* helle Flaechen, Anlagenplatte */
-#define C_GRASS         12              /* Wiese */
-#define C_DGREEN        13              /* Nadelbaum */
-#define C_LAKE          14              /* Wasser */
-#define C_ROAD          15              /* Asphalt */
-#define NCOLOR          16
+/* ---- Farben: Nummern in colorRgbTable[] ---- */
+#define COLOR_NONE          0               /* keine Flaeche */
+#define COLOR_WHITE           1               /* weiss */
+#define COLOR_WOOD          2               /* Holz, Feld */
+#define COLOR_WATER         3               /* Glas */
+#define COLOR_PLANT         4               /* Laub */
+#define COLOR_GRAY          5               /* Beton */
+#define COLOR_DARK          6               /* dunkle Teile */
+#define COLOR_BLACK_PLAN           7               /* schwarz */
+#define COLOR_BEDDING           8               /* Schotter */
+#define COLOR_NARROW_BEDDING        9               /* Bettung der Schmalspur und Spur G */
+#define COLOR_ROOF          10              /* Ziegeldach */
+#define COLOR_STONE         11              /* helle Flaechen, Anlagenplatte */
+#define COLOR_GRASS         12              /* Wiese */
+#define COLOR_DARK_GREEN        13              /* Nadelbaum */
+#define COLOR_LAKE          14              /* Wasser */
+#define COLOR_ROAD          15              /* Asphalt */
+#define COLOR_COUNT          16
 
-#define MAXEND          300             /* so viele offene Gleisenden */
-#define MAXSYS          16              /* Platz fuer Gleissysteme ... */
-#define MAXPIECE        32              /* ... mit je so vielen Stuecken */
-#define MAXSYM          64              /* Platz fuer Gebaeude */
-#define SNAP_PT         7               /* Fangweite in Punkten auf dem Blatt */
-#define ATTR_CHUNK      0x10            /* Attributtabelle in ihrem VM-Block */
-#define PREV_W          170             /* Groesse der Vorschaubilder */
-#define PREV_H          110
+#define OPEN_END_MAX          300             /* so viele offene Gleisenden */
+#define SYSTEM_MAX          16              /* Platz fuer Gleissysteme ... */
+#define PIECE_MAX        32              /* ... mit je so vielen Stuecken */
+#define SYMBOL_MAX          64              /* Platz fuer Gebaeude */
+#define SNAP_POINTS         7               /* Fangweite in Punkten auf dem Blatt */
+#define ATTRIBUTE_CHUNK      0x10            /* Attributtabelle in ihrem VM-Block */
+#define PREVIEW_WIDTH          170             /* Groesse der Vorschaubilder */
+#define PREVIEW_HEIGHT          110
 
 /* Linienstaerken in Punkten als 16.16-Zahl: 0x10000 waere 1 Punkt */
 #define HAIRLINE        0x4000          /* 1/4 Punkt: Gebaeude, Masse */
@@ -200,14 +200,14 @@
 /* ein Punkt oder Vektor auf dem Blatt, in Punkten (16.16) */
 typedef struct {
     WWFixedAsDWord x, y;
-} FPt;
+} FixedPoint;
 
 /* ein offenes Gleisende */
 typedef struct {
-    FPt  p;                             /* Lage auf dem Blatt */
-    FPt  d;                             /* Richtung nach aussen, Laenge 1 */
-    byte gauge;                         /* Spurweite G_... */
-} OpenEnd;
+    FixedPoint  position;                      /* Lage auf dem Blatt */
+    FixedPoint  direction;                     /* Richtung nach aussen, Laenge 1 */
+    byte gauge;                         /* Spurweite GAUGELEMENT_... */
+} OpenTrackEnd;
 
 /* Linienattribute eines Zeichenobjekts, wie sie die GrObj-Bibliothek
  * wirklich ablegt. In grobj.goh steht hinter dem Linienstil noch ein
@@ -216,7 +216,7 @@ typedef struct {
 typedef struct {
     StyleSheetElementHeader LA_style;
     byte           LA_r, LA_g, LA_b;    /* Farbe */
-    LineEnd        LA_end;              /* Linienende LE_... */
+    LineEnd        LA_end;              /* Linienende LELEMENT_... */
     LineJoin       LA_join;
     WWFixed        LA_width;            /* Linienstaerke in Punkten */
     SystemDrawMask LA_mask;             /* Raster, SDM_0 = keine Linie */
@@ -297,8 +297,8 @@ typedef struct {
  * und Gleissystem stehen als Objektvariablen im Blatt und damit in der
  * Dokumentdatei. */
 @class GBodyClass, GrObjBodyClass;
-    @instance word GBI_scale = DEF_SCALE;
-    @instance word GBI_system = DEF_SYSTEM;
+    @instance word GBI_scale = DEFAULT_SCALE;
+    @instance word GBI_system = DEFAULT_SYSTEM;
 @endc;
 
 /* Werkzeugkopf: merkt, wenn der Benutzer ein GeoDraw-Werkzeug waehlt */
@@ -320,7 +320,7 @@ typedef struct {
 @class GPlanControlClass, GenControlClass;
     @message void MSG_GPC_SHOW_TOOL(word tool = cx);    /* Knopf ein/aus */
     @message void MSG_GPC_SHOW_SYSTEM(word sys = cx);   /* Liste stellen */
-    @instance word GPCI_tool = T_NONE;          /* welches Werkzeug T_... */
+    @instance word GPCI_tool = TOOL_NONE;          /* welches Werkzeug TOOL_... */
     @default GI_states = @default | GS_ENABLED;
 @endc;
 
@@ -335,7 +335,7 @@ typedef struct {
 /***********************************************************************
  *              Globale Variablen (Prozess-Thread)
  ***********************************************************************/
-static const byte rgb[NCOLOR][3] = {    /* Rot, Gruen, Blau zu C_... */
+static const byte colorRgbTable[COLOR_COUNT][3] = {    /* Rot, Gruen, Blau zu COLOR_... */
     { 255, 255, 255 }, { 255, 255, 255 }, { 240, 214, 170 },
     { 190, 218, 240 }, { 176, 222, 168 }, { 221, 221, 221 },
     { 96, 96, 96 },    { 0, 0, 0 },       { 205, 205, 205 },
@@ -344,46 +344,46 @@ static const byte rgb[NCOLOR][3] = {    /* Rot, Gruen, Blau zu C_... */
     { 176, 176, 184 }
 };
 
-static optr  gBody    = NullOptr;       /* Zeichenblatt des aktiven Dokuments */
-static optr  undoLast = NullOptr;       /* letztes Objekt vor dem Schritt, siehe gobj.goh */
-static word  gScale   = DEF_SCALE;      /* sein Massstab (10 = 1:10) */
+static optr  activeBody    = NullOptr;       /* Zeichenblatt des aktiven Dokuments */
+static optr  undoLastObject = NullOptr;       /* letztes Objekt vor dem Schritt, siehe gobj.goh */
+static word  activeScale   = DEFAULT_SCALE;      /* sein Massstab (10 = 1:10) */
 
-static word  curTool  = T_NONE;         /* Werkzeug der Leiste "Anlage" T_... */
-static Boolean toolBusy = FALSE;        /* wir stellen gerade selbst um */
+static word  currentTool  = TOOL_NONE;         /* Werkzeug der Leiste "Anlage" TOOL_... */
+static Boolean toolSwitching = FALSE;        /* wir stellen gerade selbst um */
 
-static word  curSys   = DEF_SYSTEM;     /* Gleissystem, Nummer in systems[] */
-static word  curPiece = 0;              /* gewaehltes Stueck dieses Systems */
-static word  attEnd   = 0;              /* sein Ende, das angeschlossen wird */
-static word  curveEnd = 0;              /* dasselbe fuer Boegen: 0 rechts, 1 links */
-static word  minR     = 358;            /* Mindestradius fuer Flexgleis in mm */
+static word  currentSystem   = DEFAULT_SYSTEM;     /* Gleissystem, Nummer in trackSystems[] */
+static word  currentPiece = 0;              /* gewaehltes Stueck dieses Systems */
+static word  chosenAttachEnd   = 0;              /* sein Ende, das angeschlossen wird */
+static word  curveAttachEnd = 0;              /* dasselbe fuer Boegen: 0 rechts, 1 links */
+static word  minimumRadiusMm     = 358;            /* Mindestradius fuer Flexgleis in mm */
 
-static word  snapMm   = 10;             /* Fangraster fuer Lagen und Laengen */
-static word  gridMm   = 100;            /* sichtbares Gitter, 0 = keins */
-static word  opts     = OP_DEFAULT;
+static word  snapGridMm   = 10;             /* Fangraster fuer Lagen und Laengen */
+static word  visibleGridMm   = 100;            /* sichtbares Gitter, 0 = keins */
+static word  planOptions     = OPTION_DEFAULT;
 
-static word  symCat   = 0;              /* Gebaeude: Gruppe, Nummer ... */
-static word  symId    = 0;
-static word  symW     = 0;              /* ... Laenge und Breite in mm */
-static word  symH     = 0;
-static word  symRot   = 0;              /* ... Drehung in Grad */
+static word  chosenCategory   = 0;              /* Gebaeude: Gruppe, Nummer ... */
+static word  chosenSymbolId    = 0;
+static word  chosenSymbolWidthMm     = 0;              /* ... Laenge und Breite in mm */
+static word  chosenSymbolDepthMm     = 0;
+static word  chosenSymbolRotation   = 0;              /* ... Drehung in Grad */
 
-/* Ergebnis von CollectEnds(): offene Gleisenden und Zaehler */
-static OpenEnd ends[MAXEND];
-static word  nEnds    = 0;
-static word  nJoints  = 0;              /* geschlossene Verbindungen */
-static word  pieceCount[MAXSYS][MAXPIECE];
-static word  flexCount[MAXSYS];         /* Flexgleise je Spurweite ... */
-static dword flexLen[MAXSYS];           /* ... und ihre Laenge in mm */
-static word  flexMinR = 0xffff;         /* kleinster Radius in mm */
-static dword trackLen = 0;              /* Laenge aller Gleise in mm */
-static word  symCount[MAXSYM];
+/* Ergebnis von CollectOpenEnds(): offene Gleisenden und Zaehler */
+static OpenTrackEnd openEnds[OPEN_END_MAX];
+static word  openEndCount    = 0;
+static word  jointCount  = 0;              /* geschlossene Verbindungen */
+static word  pieceCounts[SYSTEM_MAX][PIECE_MAX];
+static word  flexCounts[SYSTEM_MAX];         /* Flexgleise je Spurweite ... */
+static dword flexLengthsMm[SYSTEM_MAX];           /* ... und ihre Laenge in mm */
+static word  flexMinimumRadiusMm = 0xffff;         /* kleinster Radius in mm */
+static dword trackLengthMm = 0;              /* Laenge aller Gleise in mm */
+static word  symbolCounts[SYMBOL_MAX];
 
 /* hier geht es mit "Anfuegen" weiter */
-static FPt   lastEnd  = { 0, 0 };
-static FPt   lastDir  = { 0x10000, 0 };
+static FixedPoint   lastEndPosition  = { 0, 0 };
+static FixedPoint   lastEndDirection  = { 0x10000, 0 };
 static byte  lastGauge = 0;
-static Boolean haveLast = FALSE;
-static FPt   freeDir  = { 0x10000, 0 }; /* Richtung frei liegender Gleise */
+static Boolean haveLastEnd = FALSE;
+static FixedPoint   freeTrackDirection  = { 0x10000, 0 }; /* Richtung frei liegender Gleise */
 
 /***********************************************************************
  *              Programmobjekt
@@ -488,7 +488,7 @@ static FPt   freeDir  = { 0x10000, 0 }; /* Richtung frei liegender Gleise */
     HINT_CENTER_CHILDREN_HORIZONTALLY;
 }
 @object GenGlyphClass GDAbout1 = { GI_visMoniker = "Modelleisenbahn"; }
-@object GenGlyphClass GDAbout2 = { GI_visMoniker = "Version 1.0"; }
+@object GenGlyphClass GDAbout2 = { GI_visMoniker = "Version 1.0.1"; }
 @object GenGlyphClass GDAboutLogo = { GI_visMoniker = list { @MAboutLogo }; }
 @object GenGlyphClass GDAbout4 = { GI_visMoniker = "2026 \251 by M\232llerjaner"; }
 @object GenGlyphClass GDAbout5 = { GI_visMoniker = "Johannes M\232ller, Syhra"; }
@@ -516,8 +516,8 @@ static FPt   freeDir  = { 0x10000, 0 }; /* Richtung frei liegender Gleise */
     GDGI_genDisplay = @GDispTemplate;
     GDGI_genView = @GMainView;
     GDGI_documentControl = GDDocControl;
-    GDGI_protocolMajor = PROTO_MAJOR;
-    GDGI_protocolMinor = PROTO_MINOR;
+    GDGI_protocolMajor = PROTOCOL_MAJOR;
+    GDGI_protocolMinor = PROTOCOL_MINOR;
     GDGI_attrs = @default | GDGA_VM_FILE_CONTAINS_OBJECTS | GDGA_LARGE_CONTENT;
 }
 
@@ -540,7 +540,7 @@ static FPt   freeDir  = { 0x10000, 0 }; /* Richtung frei liegender Gleise */
 }
 
 @object RulerContentClass GHorizContent = {
-    VI_bounds = { 0, 0, DEF_WIDTH, RULER_SIZE };
+    VI_bounds = { 0, 0, DEFAULT_WIDTH, RULER_SIZE };
     VI_attrs = @default & ~VA_MANAGED;
     VI_optFlags = @default & ~(VOF_GEOMETRY_INVALID | VOF_GEO_UPDATE_PATH);
     VCI_geoAttrs = @default | VCGA_CUSTOM_MANAGE_CHILDREN;
@@ -548,7 +548,7 @@ static FPt   freeDir  = { 0x10000, 0 }; /* Richtung frei liegender Gleise */
                  VCNA_WINDOW_COORDINATE_MOUSE_EVENTS;
 }
 @object RulerContentClass GVertContent = {
-    VI_bounds = { 0, 0, RULER_SIZE, DEF_HEIGHT };
+    VI_bounds = { 0, 0, RULER_SIZE, DEFAULT_HEIGHT };
     VI_attrs = @default & ~VA_MANAGED;
     VI_optFlags = @default & ~(VOF_GEOMETRY_INVALID | VOF_GEO_UPDATE_PATH);
     VCI_geoAttrs = @default | VCGA_CUSTOM_MANAGE_CHILDREN;
@@ -598,12 +598,12 @@ static FPt   freeDir  = { 0x10000, 0 }; /* Richtung frei liegender Gleise */
     HINT_FIXED_SIZE = { SST_PIXELS | RULER_SIZE, SST_PIXELS | RULER_SIZE, 0 };
 }
 @object RulerViewClass GHorizView = {
-    GVI_docBounds = { 0, 0, DEF_WIDTH, RULER_SIZE };
+    GVI_docBounds = { 0, 0, DEFAULT_WIDTH, RULER_SIZE };
     GVI_vertLink = @GMainView;
     HINT_FIXED_SIZE = { 0, SST_PIXELS | RULER_SIZE, 0 };
 }
 @object RulerViewClass GVertView = {
-    GVI_docBounds = { 0, 0, RULER_SIZE, DEF_HEIGHT };
+    GVI_docBounds = { 0, 0, RULER_SIZE, DEFAULT_HEIGHT };
     GVI_horizLink = @GMainView;
     RVI_attrs = @default & ~RVA_HORIZONTAL;
     HINT_FIXED_SIZE = { SST_PIXELS | RULER_SIZE, 0, 0 };
@@ -616,7 +616,7 @@ static FPt   freeDir  = { 0x10000, 0 }; /* Richtung frei liegender Gleise */
     GVI_horizAttrs = @default | GVDA_SCROLLABLE | GVDA_NO_LARGER_THAN_CONTENT;
     GVI_vertAttrs = @default | GVDA_SCROLLABLE | GVDA_NO_LARGER_THAN_CONTENT;
     GVI_increment = { 40, 40 };
-    GVI_docBounds = { 0, 0, DEF_WIDTH, DEF_HEIGHT };
+    GVI_docBounds = { 0, 0, DEFAULT_WIDTH, DEFAULT_HEIGHT };
     GVI_horizLink = @GVertView;
     GVI_vertLink = @GHorizView;
     HINT_DEFAULT_TARGET;
@@ -629,7 +629,7 @@ static FPt   freeDir  = { 0x10000, 0 }; /* Richtung frei liegender Gleise */
 @start BodyTempUI, notDetachable;
 
 @object GBodyClass GBodyTemplate = {
-    GBI_bounds = { 0, 0, DEF_WIDTH, DEF_HEIGHT };
+    GBI_bounds = { 0, 0, DEFAULT_WIDTH, DEFAULT_HEIGHT };
     GBI_goam = @GGoamTemplate;
     GBI_ruler = @GHorizRuler;
 }
@@ -640,7 +640,7 @@ static FPt   freeDir  = { 0x10000, 0 }; /* Richtung frei liegender Gleise */
 
 /* waagrechtes Lineal: fuehrt Gitter, Hilfslinien und Einheit */
 @object VisRulerClass GHorizRuler = {
-    VI_bounds = { 0, 0, DEF_WIDTH, RULER_SIZE };
+    VI_bounds = { 0, 0, DEFAULT_WIDTH, RULER_SIZE };
     VI_attrs = @default & ~VA_MANAGED;
     VI_optFlags = @default & ~(VOF_GEOMETRY_INVALID | VOF_GEO_UPDATE_PATH);
     VRI_rulerAttrs = VRA_HORIZONTAL | VRA_MASTER | VRA_SHOW_MOUSE |
@@ -651,7 +651,7 @@ static FPt   freeDir  = { 0x10000, 0 }; /* Richtung frei liegender Gleise */
     VRI_slave = @GVertRuler;
 }
 @object VisRulerClass GVertRuler = {
-    VI_bounds = { 0, 0, RULER_SIZE, DEF_HEIGHT };
+    VI_bounds = { 0, 0, RULER_SIZE, DEFAULT_HEIGHT };
     VI_attrs = @default & ~VA_MANAGED;
     VI_optFlags = @default & ~(VOF_GEOMETRY_INVALID | VOF_GEO_UPDATE_PATH);
     VRI_rulerAttrs = VRA_SHOW_MOUSE | VRA_SHOW_GUIDES;

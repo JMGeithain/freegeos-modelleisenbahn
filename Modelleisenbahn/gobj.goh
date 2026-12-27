@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Modelleisenbahn 1.0 fuer FreeGEOS
+ *  PROJEKT:   Modelleisenbahn 1.0.1 fuer FreeGEOS
  *  DATEI:     gobj.goh  -  Zeichenobjekte erzeugen und wiederfinden
  *
  *  Alle Teile eines Gleisplans sind gewoehnliche Objekte der GrObj-
@@ -19,212 +19,213 @@
 #pragma code_seg("ObjCode")
 
 /* Die Bibliothek uebergibt 16.16-Zahlen als Struktur WWFixed, gerechnet
- * wird mit WWFixedAsDWord. WW(f) sieht dieselben 4 Byte als Zahl an. */
-#define WW(f)   (*(WWFixedAsDWord *) &(f))      /* WWFixed <-> dword */
+ * wird mit WWFixedAsDWord. FixedAsDWord(fixedValue) sieht dieselben
+ * 4 Byte als Zahl an. */
+#define FixedAsDWord(fixedValue) (*(WWFixedAsDWord *) &(fixedValue))
 
 /***********************************************************************
  *              NewShape
  ***********************************************************************
  * ZWECK:       Zeichenobjekt anlegen (noch ohne Farben, noch nicht im
  *              Blatt).
- * PARAMETER:   class  RectClass, EllipseClass, LineClass, ArcClass ...
- *              c      Mitte auf dem Blatt
- *              w, h   Breite und Hoehe vor dem Drehen; bei einer Linie
+ * PARAMETER:   objectClass  RectClass, EllipseClass, LineClass, ArcClass ...
+ *              center      Mitte auf dem Blatt
+ *              width, height   Breite und Hoehe vor dem Drehen; bei einer Linie
  *                     duerfen sie negativ sein (Richtung)
- *              u      Richtung der x-Achse des Objekts (Laenge 1)
+ *              xDirection      Richtung der x-Achse des Objekts (Laenge 1)
  ***********************************************************************/
 static optr
-NewShape(ClassStruct *class, FPt *c, WWFixedAsDWord w, WWFixedAsDWord h, FPt *u)
+NewShape(ClassStruct *objectClass, FixedPoint *center, WWFixedAsDWord width, WWFixedAsDWord height, FixedPoint *xDirection)
 {
-    BasicInit bi;
-    optr obj;
+    BasicInit basicInit;
+    optr object;
 
-    obj = @call gBody::MSG_GB_INSTANTIATE_GROBJ(class);
-    bi.BI_center.PDF_x.DWF_int = (sword) IntegerOf(c->x);
-    bi.BI_center.PDF_x.DWF_frac = FractionOf(c->x);
-    bi.BI_center.PDF_y.DWF_int = (sword) IntegerOf(c->y);
-    bi.BI_center.PDF_y.DWF_frac = FractionOf(c->y);
-    WW(bi.BI_width) = w;
-    WW(bi.BI_height) = h;
-    WW(bi.BI_transform.GTM_e11) = u->x;
-    WW(bi.BI_transform.GTM_e12) = u->y;
-    WW(bi.BI_transform.GTM_e21) = -(sdword) u->y;
-    WW(bi.BI_transform.GTM_e22) = u->x;
-    @call obj::MSG_GO_INIT_BASIC_DATA(&bi);
-    return obj;
+    object = @call activeBody::MSG_GB_INSTANTIATE_GROBJ(objectClass);
+    basicInit.BI_center.PDF_x.DWF_int = (sword) IntegerOf(center->x);
+    basicInit.BI_center.PDF_x.DWF_frac = FractionOf(center->x);
+    basicInit.BI_center.PDF_y.DWF_int = (sword) IntegerOf(center->y);
+    basicInit.BI_center.PDF_y.DWF_frac = FractionOf(center->y);
+    FixedAsDWord(basicInit.BI_width) = width;
+    FixedAsDWord(basicInit.BI_height) = height;
+    FixedAsDWord(basicInit.BI_transform.GTM_e11) = xDirection->x;
+    FixedAsDWord(basicInit.BI_transform.GTM_e12) = xDirection->y;
+    FixedAsDWord(basicInit.BI_transform.GTM_e21) = -(sdword) xDirection->y;
+    FixedAsDWord(basicInit.BI_transform.GTM_e22) = xDirection->x;
+    @call object::MSG_GO_INIT_BASIC_DATA(&basicInit);
+    return object;
 }
 
 /***********************************************************************
  *              SetStyle
  ***********************************************************************
  * ZWECK:       Flaeche und Linie eines Objekts festlegen.
- * PARAMETER:   fill    Fuellfarbe C_..., C_NONE = durchsichtig
- *              line    Linienfarbe C_..., C_NONE = keine Linie
+ * PARAMETER:   fillColor    Fuellfarbe COLOR_..., COLOR_NONE = durchsichtig
+ *              lineColor    Linienfarbe COLOR_..., COLOR_NONE = keine Linie
  *              width   Linienstaerke in Punkten (16.16)
- *              end     Linienende LE_...
- *              mark    Marke MARK_... (0 = keine), siehe mobahn.goc
- *              id      Nummer zur Marke
+ *              lineEnd     Linienende LELEMENT_...
+ *              markKind    Marke MARKIND_... (0 = keine), siehe mobahn.goc
+ *              markId      Nummer zur Marke
  ***********************************************************************/
 static void
-SetStyle(optr obj, byte fill, byte line, WWFixedAsDWord width, LineEnd end,
-         word mark, word id)
+SetStyle(optr object, byte fillColor, byte lineColor, WWFixedAsDWord width, LineEnd lineEnd,
+         word markKind, word markId)
 {
-    GrObjBaseAreaAttrElement aa;
-    GLineAttr la;
+    GrObjBaseAreaAttrElement areaAttr;
+    GLineAttr lineAttr;
 
-    memset(&aa, 0, sizeof(aa));
-    aa.GOBAAE_r = rgb[fill][0];
-    aa.GOBAAE_g = rgb[fill][1];
-    aa.GOBAAE_b = rgb[fill][2];
-    aa.GOBAAE_mask = (fill == C_NONE) ? SDM_0 : SDM_100;
-    aa.GOBAAE_drawMode = MM_COPY;
-    aa.GOBAEE_pattern.HP_type = PT_SOLID;
-    aa.GOBAEE_backR = aa.GOBAEE_backG = aa.GOBAEE_backB = 255;
-    aa.GOBAEE_aaeType = (byte) GOAAET_BASE;
-    aa.GOBAAE_areaInfo = GOAAIR_TRANSPARENT;
-    @call obj::MSG_GO_SET_AREA_ATTR(&aa);
+    memset(&areaAttr, 0, sizeof(areaAttr));
+    areaAttr.GOBAAE_r = colorRgbTable[fillColor][0];
+    areaAttr.GOBAAE_g = colorRgbTable[fillColor][1];
+    areaAttr.GOBAAE_b = colorRgbTable[fillColor][2];
+    areaAttr.GOBAAE_mask = (fillColor == COLOR_NONE) ? SDM_0 : SDM_100;
+    areaAttr.GOBAAE_drawMode = MM_COPY;
+    areaAttr.GOBAEE_pattern.HP_type = PT_SOLID;
+    areaAttr.GOBAEE_backR = areaAttr.GOBAEE_backG = areaAttr.GOBAEE_backB = 255;
+    areaAttr.GOBAEE_aaeType = (byte) GOAAET_BASE;
+    areaAttr.GOBAAE_areaInfo = GOAAIR_TRANSPARENT;
+    @call object::MSG_GO_SET_AREA_ATTR(&areaAttr);
 
-    memset(&la, 0, sizeof(la));
-    la.LA_r = rgb[line][0];
-    la.LA_g = rgb[line][1];
-    la.LA_b = rgb[line][2];
-    la.LA_end = end;
-    la.LA_join = LJ_MITERED;
-    WW(la.LA_width) = width;
-    la.LA_mask = (line == C_NONE) ? SDM_0 : SDM_100;
-    la.LA_lineStyle = LS_SOLID;
-    WW(la.LA_miter) = MakeWWFixed(11);          /* Vorgabe von GrObj */
-    if (mark) WW(la.LA_miter) = ((dword) mark << 16) | id;
-    la.LA_type = (byte) GOLAET_BASE;
-    @call obj::MSG_GO_SET_LINE_ATTR((GrObjBaseLineAttrElement *) &la);
+    memset(&lineAttr, 0, sizeof(lineAttr));
+    lineAttr.LA_r = colorRgbTable[lineColor][0];
+    lineAttr.LA_g = colorRgbTable[lineColor][1];
+    lineAttr.LA_b = colorRgbTable[lineColor][2];
+    lineAttr.LA_end = lineEnd;
+    lineAttr.LA_join = LJ_MITERED;
+    FixedAsDWord(lineAttr.LA_width) = width;
+    lineAttr.LA_mask = (lineColor == COLOR_NONE) ? SDM_0 : SDM_100;
+    lineAttr.LA_lineStyle = LS_SOLID;
+    FixedAsDWord(lineAttr.LA_miter) = MakeWWFixed(11);          /* Vorgabe von GrObj */
+    if (markKind) FixedAsDWord(lineAttr.LA_miter) = ((dword) markKind << 16) | markId;
+    lineAttr.LA_type = (byte) GOLAET_BASE;
+    @call object::MSG_GO_SET_LINE_ATTR((GrObjBaseLineAttrElement *) &lineAttr);
 }
 
 /* Objekt fertigstellen, vorn ins Blatt haengen und markieren, damit es
  * sich gleich verschieben oder gruppieren laesst */
 static void
-AddShape(optr obj)
+AddShape(optr object)
 {
-    @call obj::MSG_GO_CALC_PARENT_DIMENSIONS();
-    @call obj::MSG_GO_NOTIFY_GROBJ_VALID();
-    @call gBody::MSG_GB_ADD_GROBJ_THEN_DRAW(obj, GOBAGOR_LAST | GOBAGOF_DRAW_LIST_POSITION);
-    @call obj::MSG_GO_BECOME_SELECTED(HUM_MANUAL);
+    @call object::MSG_GO_CALC_PARENT_DIMENSIONS();
+    @call object::MSG_GO_NOTIFY_GROBJ_VALID();
+    @call activeBody::MSG_GB_ADD_GROBJ_THEN_DRAW(object, GOBAGOR_LAST | GOBAGOF_DRAW_LIST_POSITION);
+    @call object::MSG_GO_BECOME_SELECTED(HUM_MANUAL);
 }
 
 /* alle eben erzeugten (markierten) Teile zu einer Gruppe machen */
 static void
 GroupSelected(void)
 {
-    @call gBody::MSG_GB_GROUP_SELECTED_GROBJS();
+    @call activeBody::MSG_GB_GROUP_SELECTED_GROBJS();
 }
 
 /***********************************************************************
  *              AddText
  ***********************************************************************
  * ZWECK:       Text mittig um einen Punkt setzen (Mass, Stueckliste).
- * PARAMETER:   c      Mitte auf dem Blatt
- *              w, h   Groesse des Textrahmens in Punkten
- *              s      Text (GEOS-Zeichensatz, Zeilen mit \r)
- *              size   Schriftgroesse in Punkten
+ * PARAMETER:   center      Mitte auf dem Blatt
+ *              textWidth, textHeight   Groesse des Textrahmens in Punkten
+ *              text      Text (GEOS-Zeichensatz, Zeilen mit \r)
+ *              fontSize   Schriftgroesse in Punkten
  *              angle  Drehung in Grad gegen den Uhrzeigersinn
- *              mark   Marke MARK_... oder 0
+ *              markKind   Marke MARKIND_... oder 0
  * RUECKGABE:   das Textobjekt; es ist markiert
  ***********************************************************************/
 static optr
-AddText(FPt *c, word w, word h, char *s, word size, WWFixedAsDWord angle, word mark)
+AddText(FixedPoint *center, word textWidth, word textHeight, char *text, word fontSize, WWFixedAsDWord angle, word markKind)
 {
-    GrObjInitializeData gi;
-    WWFixed ps;
-    FPt  p;
-    optr obj, ward;
+    GrObjInitializeData initData;
+    WWFixed pointSize;
+    FixedPoint  point;
+    optr object, visWard;
 
-    obj = @call gBody::MSG_GB_INSTANTIATE_GROBJ((ClassStruct *) &MultTextGuardianClass);
-    p.x = c->x - MakeWWFixed(w) / 2;
-    p.y = c->y - MakeWWFixed(h) / 2;
-    gi.GOID_position.PDF_x.DWF_int = (sword) IntegerOf(p.x);
-    gi.GOID_position.PDF_x.DWF_frac = FractionOf(p.x);
-    gi.GOID_position.PDF_y.DWF_int = (sword) IntegerOf(p.y);
-    gi.GOID_position.PDF_y.DWF_frac = FractionOf(p.y);
-    WW(gi.GOID_width) = MakeWWFixed(w);
-    WW(gi.GOID_height) = MakeWWFixed(h);
-    @call obj::MSG_GO_INITIALIZE(&gi);
-    SetStyle(obj, C_NONE, C_NONE, 0, LE_BUTTCAP, mark, 1);
+    object = @call activeBody::MSG_GB_INSTANTIATE_GROBJ((ClassStruct *) &MultTextGuardianClass);
+    point.x = center->x - MakeWWFixed(textWidth) / 2;
+    point.y = center->y - MakeWWFixed(textHeight) / 2;
+    initData.GOID_position.PDF_x.DWF_int = (sword) IntegerOf(point.x);
+    initData.GOID_position.PDF_x.DWF_frac = FractionOf(point.x);
+    initData.GOID_position.PDF_y.DWF_int = (sword) IntegerOf(point.y);
+    initData.GOID_position.PDF_y.DWF_frac = FractionOf(point.y);
+    FixedAsDWord(initData.GOID_width) = MakeWWFixed(textWidth);
+    FixedAsDWord(initData.GOID_height) = MakeWWFixed(textHeight);
+    @call object::MSG_GO_INITIALIZE(&initData);
+    SetStyle(object, COLOR_NONE, COLOR_NONE, 0, LE_BUTTCAP, markKind, 1);
 
-    ward = @call obj::MSG_GOVG_GET_VIS_WARD_OD();
-    @call ward::MSG_VIS_TEXT_REPLACE_ALL_PTR(s, 0);
-    @call ward::MSG_VIS_TEXT_SET_FONT_ID(FID_DTC_URW_SANS, TEXT_ADDRESS_PAST_END, 0);
-    WW(ps) = MakeWWFixed(size);
-    @call ward::MSG_VIS_TEXT_SET_POINT_SIZE(ps, TEXT_ADDRESS_PAST_END, 0);
-    @call ward::MSG_VIS_TEXT_SET_PARA_ATTRIBUTES(VTPAA_JUSTIFICATION,
+    visWard = @call object::MSG_GOVG_GET_VIS_WARD_OD();
+    @call visWard::MSG_VIS_TEXT_REPLACE_ALL_PTR(text, 0);
+    @call visWard::MSG_VIS_TEXT_SET_FONT_ID(FID_DTC_URW_SANS, TEXT_ADDRESS_PAST_END, 0);
+    FixedAsDWord(pointSize) = MakeWWFixed(fontSize);
+    @call visWard::MSG_VIS_TEXT_SET_POINT_SIZE(pointSize, TEXT_ADDRESS_PAST_END, 0);
+    @call visWard::MSG_VIS_TEXT_SET_PARA_ATTRIBUTES(VTPAA_JUSTIFICATION,
         J_CENTER << VTPAA_JUSTIFICATION_OFFSET, TEXT_ADDRESS_PAST_END, 0);
-    @call obj::MSG_GO_NOTIFY_GROBJ_VALID();
-    if (angle) @call obj::MSG_GO_ROTATE(angle, HANDLE_CENTER);
-    @call gBody::MSG_GB_ADD_GROBJ_THEN_DRAW(obj, GOBAGOR_LAST | GOBAGOF_DRAW_LIST_POSITION);
-    @call obj::MSG_GO_BECOME_SELECTED(HUM_MANUAL);
-    return obj;
+    @call object::MSG_GO_NOTIFY_GROBJ_VALID();
+    if (angle) @call object::MSG_GO_ROTATE(angle, HANDLE_CENTER);
+    @call activeBody::MSG_GB_ADD_GROBJ_THEN_DRAW(object, GOBAGOR_LAST | GOBAGOF_DRAW_LIST_POSITION);
+    @call object::MSG_GO_BECOME_SELECTED(HUM_MANUAL);
+    return object;
 }
 
 /* laengerer Text (Stueckliste): linksbuendig */
 static void
-AddList(FPt *c, word w, word h, char *s, word size)
+AddList(FixedPoint *center, word listWidth, word listHeight, char *text, word fontSize)
 {
-    optr obj = AddText(c, w, h, s, size, 0, 0);
-    optr ward = @call obj::MSG_GOVG_GET_VIS_WARD_OD();
+    optr object = AddText(center, listWidth, listHeight, text, fontSize, 0, 0);
+    optr visWard = @call object::MSG_GOVG_GET_VIS_WARD_OD();
 
-    @call ward::MSG_VIS_TEXT_SET_PARA_ATTRIBUTES(VTPAA_JUSTIFICATION,
+    @call visWard::MSG_VIS_TEXT_SET_PARA_ATTRIBUTES(VTPAA_JUSTIFICATION,
         J_LEFT << VTPAA_JUSTIFICATION_OFFSET, TEXT_ADDRESS_PAST_END, 0);
 }
 
 /***********************************************************************
- *              AddGString
+ *              AddGraphicsString
  ***********************************************************************
  * ZWECK:       Fertige Grafikfolge (GString) als ein einziges Zeichen-
  *              objekt ins Blatt setzen. So bleibt ein Gleis mit Bettung
  *              und Schienen ein Stueck, das sich verlustfrei
  *              vergroessern und drucken laesst.
- * PARAMETER:   vm      VM-Block der Grafikfolge in der Dokumentdatei; er
+ * PARAMETER:   vmBlockHandle      VM-Block der Grafikfolge in der Dokumentdatei; er
  *                      gehoert danach dem Objekt
- *              c       Mitte auf dem Blatt
+ *              center       Mitte auf dem Blatt
  *              scale   Vergroesserung (16.16)
  *              angle   Drehung gegen den Uhrzeigersinn
- *              mark, id  Marke
+ *              markKind, markId  Marke
  ***********************************************************************/
 static optr
-AddGString(VMBlockHandle vm, FPt *c, WWFixedAsDWord scale, WWFixedAsDWord angle,
-           word mark, word id)
+AddGraphicsString(VMBlockHandle vmBlockHandle, FixedPoint *center, WWFixedAsDWord scale, WWFixedAsDWord angle,
+           word markKind, word markId)
 {
-    GrObjInitializeData gi;
-    GrObjAnchoredScaleData sd;
-    PointDWFixed p;
-    optr obj;
+    GrObjInitializeData initData;
+    GrObjAnchoredScaleData scaleData;
+    PointDWFixed positionPoint;
+    optr object;
 
-    p.PDF_x.DWF_int = (sword) IntegerOf(c->x);
-    p.PDF_x.DWF_frac = FractionOf(c->x);
-    p.PDF_y.DWF_int = (sword) IntegerOf(c->y);
-    p.PDF_y.DWF_frac = FractionOf(c->y);
-    obj = @call gBody::MSG_GB_INSTANTIATE_GROBJ((ClassStruct *) &GStringClass);
-    gi.GOID_position = p;
-    WW(gi.GOID_width) = MakeWWFixed(10);
-    WW(gi.GOID_height) = MakeWWFixed(10);
-    @call obj::MSG_GO_INITIALIZE(&gi);
-    SetStyle(obj, C_NONE, C_NONE, 0, LE_BUTTCAP, mark, id);
-    @call obj::MSG_GSO_SET_GSTRING(0, vm);
-    @call obj::MSG_GO_NOTIFY_GROBJ_VALID();
-    WW(sd.GOASD_scale.GOSD_xScale) = scale;
-    WW(sd.GOASD_scale.GOSD_yScale) = scale;
-    sd.GOASD_scaleAnchor = HANDLE_CENTER;
-    @call obj::MSG_GO_SCALE(&sd);
-    if (angle) @call obj::MSG_GO_ROTATE(angle, HANDLE_CENTER);
-    @call obj::MSG_GO_MOVE_CENTER_ABS(&p);
-    @call gBody::MSG_GB_ADD_GROBJ_THEN_DRAW(obj, GOBAGOR_LAST | GOBAGOF_DRAW_LIST_POSITION);
-    @call obj::MSG_GO_BECOME_SELECTED(HUM_MANUAL);
-    return obj;
+    positionPoint.PDF_x.DWF_int = (sword) IntegerOf(center->x);
+    positionPoint.PDF_x.DWF_frac = FractionOf(center->x);
+    positionPoint.PDF_y.DWF_int = (sword) IntegerOf(center->y);
+    positionPoint.PDF_y.DWF_frac = FractionOf(center->y);
+    object = @call activeBody::MSG_GB_INSTANTIATE_GROBJ((ClassStruct *) &GStringClass);
+    initData.GOID_position = positionPoint;
+    FixedAsDWord(initData.GOID_width) = MakeWWFixed(10);
+    FixedAsDWord(initData.GOID_height) = MakeWWFixed(10);
+    @call object::MSG_GO_INITIALIZE(&initData);
+    SetStyle(object, COLOR_NONE, COLOR_NONE, 0, LE_BUTTCAP, markKind, markId);
+    @call object::MSG_GSO_SET_GSTRING(0, vmBlockHandle);
+    @call object::MSG_GO_NOTIFY_GROBJ_VALID();
+    FixedAsDWord(scaleData.GOASD_scale.GOSD_xScale) = scale;
+    FixedAsDWord(scaleData.GOASD_scale.GOSD_yScale) = scale;
+    scaleData.GOASD_scaleAnchor = HANDLE_CENTER;
+    @call object::MSG_GO_SCALE(&scaleData);
+    if (angle) @call object::MSG_GO_ROTATE(angle, HANDLE_CENTER);
+    @call object::MSG_GO_MOVE_CENTER_ABS(&positionPoint);
+    @call activeBody::MSG_GB_ADD_GROBJ_THEN_DRAW(object, GOBAGOR_LAST | GOBAGOF_DRAW_LIST_POSITION);
+    @call object::MSG_GO_BECOME_SELECTED(HUM_MANUAL);
+    return object;
 }
 
 /* Dokumentdatei, zu der das Zeichenblatt gehoert */
 static VMFileHandle
-BodyFile(void)
+BodyFileHandle(void)
 {
-    return (VMFileHandle) MemGetInfo(OptrToHandle(gBody), MGIT_OWNER_OR_VM_FILE_HANDLE);
+    return (VMFileHandle) MemGetInfo(OptrToHandle(activeBody), MGIT_OWNER_OR_VM_FILE_HANDLE);
 }
 
 /***********************************************************************
@@ -235,26 +236,26 @@ BodyFile(void)
  * Chunk-Handles zu erkennen.
  ***********************************************************************/
 static optr
-FirstChild(optr parent, Boolean isGroup)
+FirstChild(optr parentObject, Boolean isGroup)
 {
-    optr o;
+    optr firstChildObject;
 
-    ObjLockObjBlock(OptrToHandle(parent));
-    if (isGroup) o = ((GroupInstance *) ObjDerefGrObj(parent))->GI_drawHead.CP_firstChild;
-    else         o = ((GrObjBodyInstance *) ObjDerefVis(parent))->GBI_drawComp.CP_firstChild;
-    MemUnlock(OptrToHandle(parent));
-    return o;
+    ObjLockObjBlock(OptrToHandle(parentObject));
+    if (isGroup) firstChildObject = ((GroupInstance *) ObjDerefGrObj(parentObject))->GI_drawHead.CP_firstChild;
+    else         firstChildObject = ((GrObjBodyInstance *) ObjDerefVis(parentObject))->GBI_drawComp.CP_firstChild;
+    MemUnlock(OptrToHandle(parentObject));
+    return firstChildObject;
 }
 
 static optr
-NextChild(optr obj)
+NextChild(optr object)
 {
-    optr o;
+    optr nextObject;
 
-    ObjLockObjBlock(OptrToHandle(obj));
-    o = ((GrObjInstance *) ObjDerefGrObj(obj))->GOI_drawLink.LP_next;
-    MemUnlock(OptrToHandle(obj));
-    return ((word) OptrToChunk(o) & 1) ? NullOptr : o;
+    ObjLockObjBlock(OptrToHandle(object));
+    nextObject = ((GrObjInstance *) ObjDerefGrObj(object))->GOI_drawLink.LP_next;
+    MemUnlock(OptrToHandle(object));
+    return ((word) OptrToChunk(nextObject) & 1) ? NullOptr : nextObject;
 }
 
 /***********************************************************************
@@ -285,50 +286,50 @@ UndoEnd(void)
 static optr
 LastChild(void)
 {
-    optr o, last = NullOptr;
+    optr object, lastObject = NullOptr;
 
-    for (o = FirstChild(gBody, FALSE); o; o = NextChild(o)) last = o;
-    return last;
+    for (object = FirstChild(activeBody, FALSE); object; object = NextChild(object)) lastObject = object;
+    return lastObject;
 }
 
 static void
 MakeBegin(void)
 {
-    undoLast = LastChild();
+    undoLastObject = LastChild();
     @call process::MSG_GEN_PROCESS_UNDO_IGNORE_ACTIONS(FALSE);
 }
 
-/* Bereich der eben erzeugten Objekte in ganzen Punkten, siehe Refresh() */
-static sdword newL, newT, newR, newB;
+/* Bereich der eben erzeugten Objekte in ganzen Punkten, siehe RefreshSheet() */
+static sdword newLeft, newTop, newRight, newBottom;
 
 /* DWFixed-Koordinate als 16.16 */
-#define DWFtoW(d)   (((dword) (d).DWF_int << 16) | (d).DWF_frac)
+#define DWordFixedToDWord(fixedValue)   (((dword) (fixedValue).DWF_int << 16) | (fixedValue).DWF_frac)
 
 static void
 MakeEnd(void)
 {
-    RectDWFixed r;
-    AddUndoActionStruct au;
-    Message msg = MSG_GO_REMOVE_FROM_BODY;
-    optr o;
+    RectDWFixed boundsRect;
+    AddUndoActionStruct undoAction;
+    Message removeMessage = MSG_GO_REMOVE_FROM_BODY;
+    optr object;
 
     @call process::MSG_GEN_PROCESS_UNDO_ACCEPT_ACTIONS();
-    o = undoLast ? NextChild(undoLast) : FirstChild(gBody, FALSE);
-    newL = newT = 32000;
-    newR = newB = -32000;
-    for (; o; o = NextChild(o)) {
-        @call o::MSG_GO_GET_DWF_PARENT_BOUNDS(&r);
-        if (r.RDWF_left.DWF_int < newL) newL = r.RDWF_left.DWF_int;
-        if (r.RDWF_top.DWF_int < newT) newT = r.RDWF_top.DWF_int;
-        if (r.RDWF_right.DWF_int > newR) newR = r.RDWF_right.DWF_int;
-        if (r.RDWF_bottom.DWF_int > newB) newB = r.RDWF_bottom.DWF_int;
-        @call o::MSG_GO_GENERATE_UNDO_UNDO_CLEAR_CHAIN();   /* Freigabe */
-        memset(&au, 0, sizeof(au));
-        au.AUAS_data.UAS_dataType = UADT_FLAGS;
+    object = undoLastObject ? NextChild(undoLastObject) : FirstChild(activeBody, FALSE);
+    newLeft = newTop = 32000;
+    newRight = newBottom = -32000;
+    for (; object; object = NextChild(object)) {
+        @call object::MSG_GO_GET_DWF_PARENT_BOUNDS(&boundsRect);
+        if (boundsRect.RDWF_left.DWF_int < newLeft) newLeft = boundsRect.RDWF_left.DWF_int;
+        if (boundsRect.RDWF_top.DWF_int < newTop) newTop = boundsRect.RDWF_top.DWF_int;
+        if (boundsRect.RDWF_right.DWF_int > newRight) newRight = boundsRect.RDWF_right.DWF_int;
+        if (boundsRect.RDWF_bottom.DWF_int > newBottom) newBottom = boundsRect.RDWF_bottom.DWF_int;
+        @call object::MSG_GO_GENERATE_UNDO_UNDO_CLEAR_CHAIN();   /* Freigabe */
+        memset(&undoAction, 0, sizeof(undoAction));
+        undoAction.AUAS_data.UAS_dataType = UADT_FLAGS;
         /* oberes Wort: Nachricht, die GrObj beim Zuruecknehmen schickt */
-        au.AUAS_data.UAS_appType = (dword) msg << 16;
-        au.AUAS_output = o;
-        @call process::MSG_GEN_PROCESS_UNDO_ADD_ACTION(&au);
+        undoAction.AUAS_data.UAS_appType = (dword) removeMessage << 16;
+        undoAction.AUAS_output = object;
+        @call process::MSG_GEN_PROCESS_UNDO_ADD_ACTION(&undoAction);
     }
 }
 
@@ -338,173 +339,173 @@ static void
 Deselect(void)
 {
     @call process::MSG_GEN_PROCESS_UNDO_IGNORE_ACTIONS(FALSE);
-    @call gBody::MSG_GB_REMOVE_ALL_GROBJS_FROM_SELECTION_LIST();
+    @call activeBody::MSG_GB_REMOVE_ALL_GROBJS_FROM_SELECTION_LIST();
     @call process::MSG_GEN_PROCESS_UNDO_ACCEPT_ACTIONS();
 }
 
 /***********************************************************************
- *              Refresh
+ *              RefreshSheet
  ***********************************************************************
  * ZWECK:       Umgebung der zuletzt erzeugten Objekte neu zeichnen. Die
  *              Griffe der Markierung werden invertierend gezeichnet; wird
  *              dazwischen darunter etwas gemalt, bliebe ein Rest stehen.
  ***********************************************************************/
-#define HANDLE_ROOM 20                  /* so weit stehen Griffe ueber */
+#define HANDLE_MARGIN_POINTS 20                  /* so weit stehen Griffe ueber */
 
 static void
-Refresh(void)
+RefreshSheet(void)
 {
-    GStateHandle gs;
+    GStateHandle graphicsState;
 
-    if (newR < newL) return;
-    gs = @call gBody::MSG_GB_CREATE_GSTATE();
-    if (!gs) return;
-    GrInvalRect(gs, (sword) newL - HANDLE_ROOM, (sword) newT - HANDLE_ROOM,
-                (sword) newR + HANDLE_ROOM, (sword) newB + HANDLE_ROOM);
-    GrDestroyState(gs);
-    newR = newL - 1;
+    if (newRight < newLeft) return;
+    graphicsState = @call activeBody::MSG_GB_CREATE_GSTATE();
+    if (!graphicsState) return;
+    GrInvalRect(graphicsState, (sword) newLeft - HANDLE_MARGIN_POINTS, (sword) newTop - HANDLE_MARGIN_POINTS,
+                (sword) newRight + HANDLE_MARGIN_POINTS, (sword) newBottom + HANDLE_MARGIN_POINTS);
+    GrDestroyState(graphicsState);
+    newRight = newLeft - 1;
 }
 
 /* gehoert das Objekt zu dieser Klasse (oder einer davon abgeleiteten)? */
 static Boolean
-IsClass(optr obj, ClassStruct *class)
+IsClass(optr object, ClassStruct *objectClass)
 {
-    return @call obj::MSG_META_IS_OBJECT_IN_CLASS(class);
+    return @call object::MSG_META_IS_OBJECT_IN_CLASS(objectClass);
 }
 
 /***********************************************************************
  *              GetMark
  ***********************************************************************
  * ZWECK:       Marke eines Objekts lesen (Gehrungsgrenze der Linie).
- * PARAMETER:   obj    Objekt
- *              id     bekommt die Nummer zur Marke
- *              width  bekommt die Linienstaerke
- * RUECKGABE:   MARK_... oder eine andere Zahl (kein eigenes Objekt)
+ * PARAMETER:   object    Objekt
+ *              markIdOut     bekommt die Nummer zur Marke
+ *              lineWidthOut  bekommt die Linienstaerke
+ * RUECKGABE:   MARKIND_... oder eine andere Zahl (kein eigenes Objekt)
  * VORGEHEN:    Das Objekt kennt nur eine Nummer (Token); die Attribute
  *              selbst stehen in einer Tabelle des Attributverwalters.
  ***********************************************************************/
 static word
-GetMark(optr obj, word *id, WWFixedAsDWord *width)
+GetMark(optr object, word *markIdOut, WWFixedAsDWord *lineWidthOut)
 {
-    GLineAttr *la;
-    MemHandle    bh = OptrToHandle(gBody), mh;
-    optr         goam;
-    VMFileHandle file;
-    word         token, arr, size;
-    dword        ml = 0;
+    GLineAttr *lineAttr;
+    MemHandle    bodyHandle = OptrToHandle(activeBody), attributeBlockHandle;
+    optr         attributeManager;
+    VMFileHandle documentFile;
+    word         lineAttrToken, lineAttrArray, elementSize;
+    dword        miterValue = 0;
 
-    token = @call obj::MSG_GO_GET_GROBJ_LINE_TOKEN();
-    if (token == CA_NULL_ELEMENT) return 0;             /* z.B. Gruppe */
-    file = BodyFile();
-    goam = ConstructOptr(bh, OptrToChunk(@GGoamTemplate));
-    ObjLockObjBlock(bh);
-    arr = ((GrObjAttributeManagerInstance *) ObjDerefGrObj(goam))->GOAMI_lineAttrArrayHandle;
-    MemUnlock(bh);
+    lineAttrToken = @call object::MSG_GO_GET_GROBJ_LINE_TOKEN();
+    if (lineAttrToken == CA_NULL_ELEMENT) return 0;             /* z.B. Gruppe */
+    documentFile = BodyFileHandle();
+    attributeManager = ConstructOptr(bodyHandle, OptrToChunk(@GGoamTemplate));
+    ObjLockObjBlock(bodyHandle);
+    lineAttrArray = ((GrObjAttributeManagerInstance *) ObjDerefGrObj(attributeManager))->GOAMI_lineAttrArrayHandle;
+    MemUnlock(bodyHandle);
 
-    VMLock(file, arr, &mh);
-    la = ChunkArrayElementToPtr(ConstructOptr(mh, ATTR_CHUNK), token, &size);
-    ml = WW(la->LA_miter);
-    *width = WW(la->LA_width);
-    VMUnlock(mh);
-    *id = (word) ml;
-    return (word) (ml >> 16);
+    VMLock(documentFile, lineAttrArray, &attributeBlockHandle);
+    lineAttr = ChunkArrayElementToPtr(ConstructOptr(attributeBlockHandle, ATTRIBUTE_CHUNK), lineAttrToken, &elementSize);
+    miterValue = FixedAsDWord(lineAttr->LA_miter);
+    *lineWidthOut = FixedAsDWord(lineAttr->LA_width);
+    VMUnlock(attributeBlockHandle);
+    *markIdOut = (word) miterValue;
+    return (word) (miterValue >> 16);
 }
 
 /* Mitte eines Objekts lesen bzw. setzen */
 static void
-GetCenter(optr obj, FPt *c)
+GetCenter(optr object, FixedPoint *centerOut)
 {
-    PointDWFixed p;
+    PointDWFixed centerPoint;
 
-    @call obj::MSG_GO_GET_CENTER(&p);
-    c->x = DWFtoW(p.PDF_x);
-    c->y = DWFtoW(p.PDF_y);
+    @call object::MSG_GO_GET_CENTER(&centerPoint);
+    centerOut->x = DWordFixedToDWord(centerPoint.PDF_x);
+    centerOut->y = DWordFixedToDWord(centerPoint.PDF_y);
 }
 
 static void
-SetCenter(optr obj, FPt *c)
+SetCenter(optr object, FixedPoint *newCenter)
 {
-    PointDWFixed p;
+    PointDWFixed centerPoint;
 
-    p.PDF_x.DWF_int = (sword) IntegerOf(c->x);
-    p.PDF_x.DWF_frac = FractionOf(c->x);
-    p.PDF_y.DWF_int = (sword) IntegerOf(c->y);
-    p.PDF_y.DWF_frac = FractionOf(c->y);
-    @call obj::MSG_GO_MOVE_CENTER_ABS(&p);
+    centerPoint.PDF_x.DWF_int = (sword) IntegerOf(newCenter->x);
+    centerPoint.PDF_x.DWF_frac = FractionOf(newCenter->x);
+    centerPoint.PDF_y.DWF_int = (sword) IntegerOf(newCenter->y);
+    centerPoint.PDF_y.DWF_frac = FractionOf(newCenter->y);
+    @call object::MSG_GO_MOVE_CENTER_ABS(&centerPoint);
 }
 
 /* Markiertes ganz nach hinten legen, z.B. eine neue Anlagenplatte unter die
  * Gleise. Diese Umordnung soll "Rueckgaengig" nicht belasten. */
 static void
-LowerSelected(void)
+LowerSelectedToBack(void)
 {
     @call process::MSG_GEN_PROCESS_UNDO_IGNORE_ACTIONS(FALSE);
-    @call gBody::MSG_GB_PUSH_SELECTED_GROBJS_TO_BACK();
+    @call activeBody::MSG_GB_PUSH_SELECTED_GROBJS_TO_BACK();
     @call process::MSG_GEN_PROCESS_UNDO_ACCEPT_ACTIONS();
 }
 
 /***********************************************************************
- *              AddTrack
+ *              AddTrackPiece
  ***********************************************************************
  * ZWECK:       Gleisstueck ins Blatt setzen: eine Gruppe aus
  *                - einer unsichtbaren kurzen Linie je Gleisende,
  *                - dem Bild des Gleises als Grafikfolge.
  *              Jede dieser Linien laeuft von innen auf das Gleisende zu.
  *              Verschiebt, dreht oder spiegelt der Benutzer das Gleis,
- *              gehen sie mit; daran findet CollectEnds() spaeter die
+ *              gehen sie mit; daran findet CollectOpenEnds() spaeter die
  *              Anschluesse wieder.
  * PARAMETER:   tr    Gleisstueck in seiner Lage
- *              art   Artikelnummer zum Anschreiben oder NULL
+ *              articleText  Artikelnummer zum Anschreiben oder NULL
  * HINWEIS:     Die erste Linie traegt die Marke des Stuecks (MARK_PIECE
  *              oder MARK_FLEX), die anderen MARK_END mit der Spurweite.
  *              Beim Flexgleis steht dort ausserdem der Radius (mal 4 mm).
  ***********************************************************************/
-#define STUB        8                   /* Laenge der Linien in Punkten */
+#define END_STUB_POINTS        8                   /* Laenge der Linien in Punkten */
 
 static void
-AddTrack(Track *tr, char *art)
+AddTrackPiece(TrackPiece *track, char *articleText)
 {
-    static const FPt ux = { 0x10000, 0 };
-    GStateHandle  gs;
-    VMBlockHandle vm;
-    Handle        gh;
-    Rectangle     r;
-    WWFixedAsDWord f, size;
-    FPt  p, c, v;
-    optr o;
+    static const FixedPoint xDirection = { 0x10000, 0 };
+    GStateHandle  graphicsState;
+    VMBlockHandle vmBlockHandle;
+    Handle        graphicsStringHandle;
+    Rectangle     boundsRect;
+    WWFixedAsDWord pointsPerDeciUnit, fontSize;
+    FixedPoint  endPoint, center, stubVector;
+    optr object;
     word i;
 
     Deselect();
-    for (i = 0; i < tr->ne; i++) {
-        EndOnSheet(tr, i, &p);
-        v.x = tr->end[i].d.x * STUB;
-        v.y = tr->end[i].d.y * STUB;
-        c.x = p.x - (sdword) v.x / 2;
-        c.y = p.y - (sdword) v.y / 2;
-        o = NewShape((ClassStruct *) &LineClass, &c, v.x, v.y, (FPt *) &ux);
-        SetStyle(o, C_NONE, C_NONE, 0, LE_BUTTCAP, i ? MARK_END : tr->mark,
-                 i ? tr->gauge | ((tr->radius / 4) << 4) : tr->id);
-        AddShape(o);
+    for (i = 0; i < track->endCount; i++) {
+        EndPositionOnSheet(track, i, &endPoint);
+        stubVector.x = track->ends[i].direction.x * END_STUB_POINTS;
+        stubVector.y = track->ends[i].direction.y * END_STUB_POINTS;
+        center.x = endPoint.x - (sdword) stubVector.x / 2;
+        center.y = endPoint.y - (sdword) stubVector.y / 2;
+        object = NewShape((ClassStruct *) &LineClass, &center, stubVector.x, stubVector.y, (FixedPoint *) &xDirection);
+        SetStyle(object, COLOR_NONE, COLOR_NONE, 0, LE_BUTTCAP, i ? MARK_END : track->markKind,
+                 i ? track->gauge | ((track->radiusMm / 4) << 4) : track->pieceId);
+        AddShape(object);
     }
-    /* f = Punkte je Zeichenkoordinate (1/10 mm am Modell). Die Schrift soll
+    /* pointsPerDeciUnit = Punkte je Zeichenkoordinate (1/10 mm am Modell). Die Schrift soll
      * auf dem Papier immer 6 Punkt hoch sein; groesser als 700 kann GEOS
      * nicht. */
-    f = PtFromU(10);
-    size = GrUDivWWFixed(MakeWWFixed(6), f);
-    if (size > MakeWWFixed(700)) size = MakeWWFixed(700);
-    gs = GrCreateGString(BodyFile(), GST_VMEM, &vm);
-    DrawTrack(gs, tr, art, IntegerOf(size));
-    GrEndGString(gs);
-    GrDestroyGString(gs, 0, GSKT_LEAVE_DATA);
+    pointsPerDeciUnit = PtFromU(10);
+    fontSize = GrUDivWWFixed(MakeWWFixed(6), pointsPerDeciUnit);
+    if (fontSize > MakeWWFixed(700)) fontSize = MakeWWFixed(700);
+    graphicsState = GrCreateGString(BodyFileHandle(), GST_VMEM, &vmBlockHandle);
+    DrawTrackPiece(graphicsState, track, articleText, IntegerOf(fontSize));
+    GrEndGString(graphicsState);
+    GrDestroyGString(graphicsState, 0, GSKT_LEAVE_DATA);
 
     /* GrObj nimmt als Mitte die Mitte des umschliessenden Rechtecks; wo die
      * liegt, muss man wissen, um das Bild richtig hinzulegen */
-    gh = GrLoadGString(BodyFile(), GST_VMEM, vm);
-    GrGetGStringBounds(gh, 0, 0, &r);
-    GrDestroyGString(gh, 0, GSKT_LEAVE_DATA);
-    c.x = tr->o.x + PtFromU(((sdword) r.R_left + r.R_right) * 5);
-    c.y = tr->o.y + PtFromU(((sdword) r.R_top + r.R_bottom) * 5);
-    AddGString(vm, &c, f, 0, 0, 0);
+    graphicsStringHandle = GrLoadGString(BodyFileHandle(), GST_VMEM, vmBlockHandle);
+    GrGetGStringBounds(graphicsStringHandle, 0, 0, &boundsRect);
+    GrDestroyGString(graphicsStringHandle, 0, GSKT_LEAVE_DATA);
+    center.x = track->origin.x + PtFromU(((sdword) boundsRect.R_left + boundsRect.R_right) * 5);
+    center.y = track->origin.y + PtFromU(((sdword) boundsRect.R_top + boundsRect.R_bottom) * 5);
+    AddGraphicsString(vmBlockHandle, &center, pointsPerDeciUnit, 0, 0, 0);
     GroupSelected();
 }
 
@@ -512,229 +513,229 @@ AddTrack(Track *tr, char *art)
  *              Lage von Objekten in Gruppen
  ***********************************************************************
  * Teile einer Gruppe kennen nur ihre Lage innerhalb der Gruppe, gemessen
- * von deren Mitte. Xform beschreibt, wie man auf das Blatt umrechnet:
- *    Blatt = c + x * (a, b) + y * (e, f)
+ * von deren Mitte. PlanTransform beschreibt, wie man auf das Blatt
+ * umrechnet: Blatt = center + x * xAxis + y * yAxis
  ***********************************************************************/
 typedef struct {
-    FPt c;                              /* Mitte */
-    FPt ex, ey;                         /* wohin die beiden Achsen zeigen */
-} Xform;
+    FixedPoint center;                         /* Mitte */
+    FixedPoint xAxis, yAxis;                   /* wohin die beiden Achsen zeigen */
+} PlanTransform;
 
 static void _near
-ApplyVec(FPt *r, Xform *x, FPt *v)
+ApplyVector(FixedPoint *resultVector, PlanTransform *transform, FixedPoint *vector)
 {
-    FPt t;
+    FixedPoint transformed;
 
-    t.x = GrMulWWFixed(v->x, x->ex.x) + GrMulWWFixed(v->y, x->ey.x);
-    t.y = GrMulWWFixed(v->x, x->ex.y) + GrMulWWFixed(v->y, x->ey.y);
-    *r = t;
+    transformed.x = GrMulWWFixed(vector->x, transform->xAxis.x) + GrMulWWFixed(vector->y, transform->yAxis.x);
+    transformed.y = GrMulWWFixed(vector->x, transform->xAxis.y) + GrMulWWFixed(vector->y, transform->yAxis.y);
+    *resultVector = transformed;
 }
 
 /***********************************************************************
- *              GetXform
+ *              ReadTransform
  ***********************************************************************
  * ZWECK:       Lage eines Objekts auf dem Blatt bestimmen.
- * PARAMETER:   obj     Objekt
- *              parent  Lage der Gruppe, in der es steht
- *              x       bekommt die Lage des Objekts
- *              half    bekommt halbe Breite und Hoehe (vor dem Drehen)
+ * PARAMETER:   object     Objekt
+ *              parentTransform  Lage der Gruppe, in der es steht
+ *              transformOut  bekommt die Lage des Objekts
+ *              halfSizeOut    bekommt halbe Breite und Hoehe (vor dem Drehen)
  ***********************************************************************/
 static void
-GetXform(optr obj, Xform *parent, Xform *x, FPt *half)
+ReadTransform(optr object, PlanTransform *parentTransform, PlanTransform *transformOut, FixedPoint *halfSizeOut)
 {
-    ObjectTransform t;
-    GrObjInstance  *gi;
+    ObjectTransform objectTransform;
+    GrObjInstance  *objectInstance;
 
-    ObjLockObjBlock(OptrToHandle(obj));
-    gi = ObjDerefGrObj(obj);
-    t = *(ObjectTransform *) LMemDeref(ConstructOptr(OptrToHandle(obj),
-                                                     gi->GOI_normalTransform));
-    MemUnlock(OptrToHandle(obj));
-    half->x = (sdword) WW(t.OT_width) / 2;
-    half->y = (sdword) WW(t.OT_height) / 2;
-    x->c.x = DWFtoW(t.OT_center.PDF_x);
-    x->c.y = DWFtoW(t.OT_center.PDF_y);
-    x->ex.x = WW(t.OT_transform.GTM_e11);
-    x->ex.y = WW(t.OT_transform.GTM_e12);
-    x->ey.x = WW(t.OT_transform.GTM_e21);
-    x->ey.y = WW(t.OT_transform.GTM_e22);
-    ApplyVec(&x->c, parent, &x->c);
-    x->c.x += parent->c.x;
-    x->c.y += parent->c.y;
-    ApplyVec(&x->ex, parent, &x->ex);
-    ApplyVec(&x->ey, parent, &x->ey);
+    ObjLockObjBlock(OptrToHandle(object));
+    objectInstance = ObjDerefGrObj(object);
+    objectTransform = *(ObjectTransform *) LMemDeref(ConstructOptr(OptrToHandle(object),
+                                                     objectInstance->GOI_normalTransform));
+    MemUnlock(OptrToHandle(object));
+    halfSizeOut->x = (sdword) FixedAsDWord(objectTransform.OT_width) / 2;
+    halfSizeOut->y = (sdword) FixedAsDWord(objectTransform.OT_height) / 2;
+    transformOut->center.x = DWordFixedToDWord(objectTransform.OT_center.PDF_x);
+    transformOut->center.y = DWordFixedToDWord(objectTransform.OT_center.PDF_y);
+    transformOut->xAxis.x = FixedAsDWord(objectTransform.OT_transform.GTM_e11);
+    transformOut->xAxis.y = FixedAsDWord(objectTransform.OT_transform.GTM_e12);
+    transformOut->yAxis.x = FixedAsDWord(objectTransform.OT_transform.GTM_e21);
+    transformOut->yAxis.y = FixedAsDWord(objectTransform.OT_transform.GTM_e22);
+    ApplyVector(&transformOut->center, parentTransform, &transformOut->center);
+    transformOut->center.x += parentTransform->center.x;
+    transformOut->center.y += parentTransform->center.y;
+    ApplyVector(&transformOut->xAxis, parentTransform, &transformOut->xAxis);
+    ApplyVector(&transformOut->yAxis, parentTransform, &transformOut->yAxis);
 }
 
 /***********************************************************************
  *              Gleisenden einsammeln
  ***********************************************************************/
 /* Passen zwei Gleisenden aneinander? Gleiche Spurweite, hoechstens
- * JOIN_MM Abstand, Richtungen entgegengesetzt (auf 6 Grad genau) */
-#define JOIN_MM     2
+ * JOIN_TOLERANCE_MM Abstand, Richtungen entgegengesetzt (auf 6 Grad genau) */
+#define JOIN_TOLERANCE_MM     2
 
 static Boolean _near
-Meets(OpenEnd *a, OpenEnd *b, WWFixedAsDWord tol)
+EndsMeet(OpenTrackEnd *firstEnd, OpenTrackEnd *secondEnd, WWFixedAsDWord tolerance)
 {
-    return a->gauge == b->gauge && AbsW(a->p.x - b->p.x) <= tol &&
-           AbsW(a->p.y - b->p.y) <= tol && (sdword) Dot(&a->d, &b->d) < -0xfe80L;
+    return firstEnd->gauge == secondEnd->gauge && AbsoluteFixed(firstEnd->position.x - secondEnd->position.x) <= tolerance &&
+           AbsoluteFixed(firstEnd->position.y - secondEnd->position.y) <= tolerance && (sdword) DotProduct(&firstEnd->direction, &secondEnd->direction) < -0xfe80L;
 }
 
 /* Gleisende merken. Liegt dort schon das passende Ende eines anderen
  * Gleises, sind beide verbunden und fallen aus der Liste der offenen. */
 static void _near
-NoteEnd(OpenEnd *e)
+NoteOpenEnd(OpenTrackEnd *newEnd)
 {
-    WWFixedAsDWord tol = PtFromMm(JOIN_MM);
+    WWFixedAsDWord tolerance = PtFromMm(JOIN_TOLERANCE_MM);
     word i;
 
-    if (tol < 0x4000) tol = 0x4000;             /* kleiner Massstab: 1/4 Punkt */
-    for (i = 0; i < nEnds; i++) {
-        if (!Meets(&ends[i], e, tol)) continue;
-        ends[i] = ends[--nEnds];
-        nJoints++;
+    if (tolerance < 0x4000) tolerance = 0x4000;             /* kleiner Massstab: 1/4 Punkt */
+    for (i = 0; i < openEndCount; i++) {
+        if (!EndsMeet(&openEnds[i], newEnd, tolerance)) continue;
+        openEnds[i] = openEnds[--openEndCount];
+        jointCount++;
         return;
     }
-    if (nEnds < MAXEND) ends[nEnds++] = *e;
+    if (openEndCount < OPEN_END_MAX) openEnds[openEndCount++] = *newEnd;
 }
 
 /***********************************************************************
- *              NoteTrack
+ *              NoteTrackPiece
  ***********************************************************************
  * ZWECK:       Eine Gleisgruppe auswerten: ihre Enden merken und das
  *              Stueck fuer die Stueckliste zaehlen.
- * PARAMETER:   first     erstes Teil der Gruppe
- *              mark, id  seine Marke
+ * PARAMETER:   firstObject     erstes Teil der Gruppe
+ *              markKind, markId  seine Marke
  *              x         Lage der Gruppe
  ***********************************************************************/
 static void _near
-NoteTrack(optr first, word mark, word id, Xform *x)
+NoteTrackPiece(optr firstObject, word markKind, word markId, PlanTransform *x)
 {
-    OpenEnd e[4];
-    Xform   lx;
-    FPt     v;
-    WWFixedAsDWord len, width;
-    word    n = 0, i, m, eid, r, sys = id >> 8;
+    OpenTrackEnd trackEnds[4];
+    PlanTransform   localTransform;
+    FixedPoint     vector;
+    WWFixedAsDWord flexLengthMm, lineWidth;
+    word    endCount = 0, i, foundMarkKind, endMarkId, flexRadiusMm, systemIndex = markId >> 8;
     byte    gauge = 0;
-    optr    o;
+    optr    object;
 
-    if (mark == MARK_PIECE) {
-        if (sys >= NSYSTEM || (id & 0xff) >= systems[sys].count) return;
-        gauge = systems[sys].gauge;
-        pieceCount[sys][id & 0xff]++;
-        trackLen += PieceLen(sys, id & 0xff) / 100;
+    if (markKind == MARK_PIECE) {
+        if (systemIndex >= SYSTEM_COUNT || (markId & 0xff) >= trackSystems[systemIndex].pieceCount) return;
+        gauge = trackSystems[systemIndex].gauge;
+        pieceCounts[systemIndex][markId & 0xff]++;
+        trackLengthMm += TrackPieceLength(systemIndex, markId & 0xff) / 100;
     }
-    for (o = first; o && n < 4; o = NextChild(o)) {
-        m = GetMark(o, &eid, &width);
-        if (n && m != MARK_END) break;          /* jetzt kommt das Bild */
-        if (n == 1 && mark == MARK_FLEX) {
-            gauge = (byte) (eid & 15);
-            r = (eid >> 4) * 4;
-            flexCount[gauge]++;
-            flexLen[gauge] += id;
-            trackLen += id;
-            if (r && r < flexMinR) flexMinR = r;
+    for (object = firstObject; object && endCount < 4; object = NextChild(object)) {
+        foundMarkKind = GetMark(object, &endMarkId, &lineWidth);
+        if (endCount && foundMarkKind != MARK_END) break;          /* jetzt kommt das Bild */
+        if (endCount == 1 && markKind == MARK_FLEX) {
+            gauge = (byte) (endMarkId & 15);
+            flexRadiusMm = (endMarkId >> 4) * 4;
+            flexCounts[gauge]++;
+            flexLengthsMm[gauge] += markId;
+            trackLengthMm += markId;
+            if (flexRadiusMm && flexRadiusMm < flexMinimumRadiusMm) flexMinimumRadiusMm = flexRadiusMm;
         }
-        /* die Linie laeuft von Mitte - v nach Mitte + v = Gleisende */
-        GetXform(o, x, &lx, &v);
-        ApplyVec(&v, &lx, &v);
-        e[n].p.x = lx.c.x + v.x;
-        e[n].p.y = lx.c.y + v.y;
-        len = Hypot(v.x, v.y);
-        if (len < 0x400) return;                /* bis zur Unkenntlichkeit verkleinert */
-        e[n].d.x = GrSDivWWFixed(v.x, len);
-        e[n].d.y = GrSDivWWFixed(v.y, len);
-        Renorm(&e[n].d);
-        n++;
+        /* die Linie laeuft von Mitte - vector nach Mitte + vector = Gleisende */
+        ReadTransform(object, x, &localTransform, &vector);
+        ApplyVector(&vector, &localTransform, &vector);
+        trackEnds[endCount].position.x = localTransform.center.x + vector.x;
+        trackEnds[endCount].position.y = localTransform.center.y + vector.y;
+        flexLengthMm = VectorLength(vector.x, vector.y);
+        if (flexLengthMm < 0x400) return;                /* bis zur Unkenntlichkeit verkleinert */
+        trackEnds[endCount].direction.x = GrSDivWWFixed(vector.x, flexLengthMm);
+        trackEnds[endCount].direction.y = GrSDivWWFixed(vector.y, flexLengthMm);
+        RenormalizeDirection(&trackEnds[endCount].direction);
+        endCount++;
     }
-    for (i = 0; i < n; i++) {
-        e[i].gauge = gauge;
-        NoteEnd(&e[i]);
+    for (i = 0; i < endCount; i++) {
+        trackEnds[i].gauge = gauge;
+        NoteOpenEnd(&trackEnds[i]);
     }
 }
 
-/* Kinder von parent durchgehen, auch in Gruppen, die der Benutzer selbst
+/* Kinder von parentObject durchgehen, auch in Gruppen, die der Benutzer selbst
  * gebildet hat (bis zur dritten Ebene) */
 static void
-Walk(optr parent, Boolean isGroup, Xform *x, word depth)
+WalkObjects(optr parentObject, Boolean isGroup, PlanTransform *x, word depth)
 {
-    Xform  nx;
-    FPt    half;
-    WWFixedAsDWord width;
-    optr   o, k;
-    word   id, m;
+    PlanTransform  childTransform;
+    FixedPoint    halfSize;
+    WWFixedAsDWord lineWidth;
+    optr   object, childObject;
+    word   markId, foundMarkKind;
 
-    for (o = FirstChild(parent, isGroup); o; o = NextChild(o)) {
-        if (!IsClass(o, (ClassStruct *) &GroupClass)) {
+    for (object = FirstChild(parentObject, isGroup); object; object = NextChild(object)) {
+        if (!IsClass(object, (ClassStruct *) &GroupClass)) {
             /* Stuecke aus einer einzigen Form, z.B. eine Wiese */
-            if (GetMark(o, &id, &width) == MARK_SYMBOL && id < MAXSYM) symCount[id]++;
+            if (GetMark(object, &markId, &lineWidth) == MARK_SYMBOL && markId < SYMBOL_MAX) symbolCounts[markId]++;
             continue;
         }
-        k = FirstChild(o, TRUE);
-        if (!k) continue;
+        childObject = FirstChild(object, TRUE);
+        if (!childObject) continue;
         /* eine Gruppe in der Gruppe hat selbst keine Marke */
-        m = IsClass(k, (ClassStruct *) &GroupClass) ? 0 : GetMark(k, &id, &width);
-        if (m == MARK_SYMBOL) {
-            if (id < MAXSYM) symCount[id]++;
+        foundMarkKind = IsClass(childObject, (ClassStruct *) &GroupClass) ? 0 : GetMark(childObject, &markId, &lineWidth);
+        if (foundMarkKind == MARK_SYMBOL) {
+            if (markId < SYMBOL_MAX) symbolCounts[markId]++;
             continue;
         }
-        if (m == MARK_DIM) continue;
-        GetXform(o, x, &nx, &half);
-        if (m == MARK_PIECE || m == MARK_FLEX) NoteTrack(k, m, id, &nx);
-        else if (depth < 3) Walk(o, TRUE, &nx, depth + 1);
+        if (foundMarkKind == MARK_DIM) continue;
+        ReadTransform(object, x, &childTransform, &halfSize);
+        if (foundMarkKind == MARK_PIECE || foundMarkKind == MARK_FLEX) NoteTrackPiece(childObject, foundMarkKind, markId, &childTransform);
+        else if (depth < 3) WalkObjects(object, TRUE, &childTransform, depth + 1);
     }
 }
 
 /***********************************************************************
- *              CollectEnds
+ *              CollectOpenEnds
  ***********************************************************************
- * ZWECK:       Alle Gleise des Blatts auswerten. Danach stehen in ends[]
+ * ZWECK:       Alle Gleise des Blatts auswerten. Danach stehen in openEnds[]
  *              die offenen Gleisenden und in den Zaehlern die Angaben fuer
  *              die Stueckliste.
  ***********************************************************************/
 static void
-CollectEnds(void)
+CollectOpenEnds(void)
 {
-    static const Xform unit = { { 0, 0 }, { 0x10000, 0 }, { 0, 0x10000 } };
+    static const PlanTransform unit = { { 0, 0 }, { 0x10000, 0 }, { 0, 0x10000 } };
 
-    nEnds = nJoints = 0;
-    trackLen = 0;
-    flexMinR = 0xffff;
-    memset(pieceCount, 0, sizeof(pieceCount));
-    memset(flexCount, 0, sizeof(flexCount));
-    memset(flexLen, 0, sizeof(flexLen));
-    memset(symCount, 0, sizeof(symCount));
-    Walk(gBody, FALSE, (Xform *) &unit, 0);
+    openEndCount = jointCount = 0;
+    trackLengthMm = 0;
+    flexMinimumRadiusMm = 0xffff;
+    memset(pieceCounts, 0, sizeof(pieceCounts));
+    memset(flexCounts, 0, sizeof(flexCounts));
+    memset(flexLengthsMm, 0, sizeof(flexLengthsMm));
+    memset(symbolCounts, 0, sizeof(symbolCounts));
+    WalkObjects(activeBody, FALSE, (PlanTransform *) &unit, 0);
 }
 
 /***********************************************************************
- *              FindEnd
+ *              FindOpenEnd
  ***********************************************************************
  * ZWECK:       naechstes offenes Gleisende bei einem Punkt.
- * PARAMETER:   p      Punkt auf dem Blatt
- *              tol    groesster Abstand in Punkten (16.16)
+ * PARAMETER:   searchPoint      Punkt auf dem Blatt
+ *              tolerance    groesster Abstand in Punkten (16.16)
  *              gauge  Spurweite oder ANY_GAUGE
- *              skip   dieses Ende nicht nehmen (MAXEND = keins)
- * RUECKGABE:   Nummer in ends[] oder MAXEND
+ *              skipIndex   dieses Ende nicht nehmen (OPEN_END_MAX = keins)
+ * RUECKGABE:   Nummer in openEnds[] oder OPEN_END_MAX
  ***********************************************************************/
 #define ANY_GAUGE   0xff
 
 static word
-FindEnd(FPt *p, WWFixedAsDWord tol, byte gauge, word skip)
+FindOpenEnd(FixedPoint *searchPoint, WWFixedAsDWord tolerance, byte gauge, word skipIndex)
 {
-    WWFixedAsDWord dx, dy, d, best = tol;
-    word i, n = MAXEND;
+    WWFixedAsDWord dx, dy, distance, bestDistance = tolerance;
+    word i, bestIndex = OPEN_END_MAX;
 
-    for (i = 0; i < nEnds; i++) {
-        if (i == skip || (gauge != ANY_GAUGE && ends[i].gauge != gauge)) continue;
-        dx = AbsW(p->x - ends[i].p.x);
-        dy = AbsW(p->y - ends[i].p.y);
-        if (dx > best || dy > best) continue;
-        d = Hypot(dx, dy);
-        if (d > best) continue;
-        best = d;
-        n = i;
+    for (i = 0; i < openEndCount; i++) {
+        if (i == skipIndex || (gauge != ANY_GAUGE && openEnds[i].gauge != gauge)) continue;
+        dx = AbsoluteFixed(searchPoint->x - openEnds[i].position.x);
+        dy = AbsoluteFixed(searchPoint->y - openEnds[i].position.y);
+        if (dx > bestDistance || dy > bestDistance) continue;
+        distance = VectorLength(dx, dy);
+        if (distance > bestDistance) continue;
+        bestDistance = distance;
+        bestIndex = i;
     }
-    return n;
+    return bestIndex;
 }
 
 #pragma code_seg()

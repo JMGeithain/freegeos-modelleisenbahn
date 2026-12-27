@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Modelleisenbahn 1.0 fuer FreeGEOS
+ *  PROJEKT:   Modelleisenbahn 1.0.1 fuer FreeGEOS
  *  DATEI:     gliste.goh  -  Stueckliste, Pruefung, Massstab umrechnen
  *
  *  SPDX-License-Identifier: Apache-2.0
@@ -11,156 +11,156 @@
 #pragma code_seg("ListCode")
 
 /***********************************************************************
- *              BuildList
+ *              BuildPartsList
  ***********************************************************************
  * ZWECK:       Stueckliste als Text zusammenstellen: Gleise je System mit
  *              Artikelnummer, Flexgleis, Gebaeude und Zubehoer, dazu eine
  *              kurze Pruefung des Gleisplans.
  * PARAMETER:   out   Puffer
  *              max   Groesse des Puffers
- * VORGEHEN:    CollectEnds() zaehlt alles; hier wird es nur aufgeschrieben.
+ * VORGEHEN:    CollectOpenEnds() zaehlt alles; hier wird es nur aufgeschrieben.
  *              Zeilen, die nicht mehr in den Puffer passen, fallen weg.
  ***********************************************************************/
-#define ROOM(n)     (p - out <= (int) (max - (n)))  /* noch n Zeichen Platz? */
+#define HAS_ROOM_FOR(needed) (textEnd - outputBuffer <= (int) (bufferSize - (needed)))
 
 /* "  12 x " am Zeilenanfang */
 static char * _near
-PutCount(char *p, word n)
+AppendCount(char *textEnd, word count)
 {
-    p = PutS(p, "  ");
-    p = PutN(p, n, 1);
-    return PutS(p, " x ");
+    textEnd = AppendText(textEnd, "  ");
+    textEnd = AppendNumber(textEnd, count, 1);
+    return AppendText(textEnd, " x ");
 }
 
 /* Lagen, an denen zwei offene Enden sich fast treffen (bis 15 mm) */
 static word _near
 CountGaps(void)
 {
-    WWFixedAsDWord tol = PtFromMm(15);
-    word i, k, n = 0;
+    WWFixedAsDWord tolerance = PtFromMm(15);
+    word i, secondIndex, gapCount = 0;
 
-    for (i = 0; i < nEnds; i++)
-        for (k = i + 1; k < nEnds; k++)
-            if (ends[i].gauge == ends[k].gauge &&
-                AbsW(ends[i].p.x - ends[k].p.x) <= tol &&
-                AbsW(ends[i].p.y - ends[k].p.y) <= tol &&
-                (sdword) Dot(&ends[i].d, &ends[k].d) < 0) n++;
-    return n;
+    for (i = 0; i < openEndCount; i++)
+        for (secondIndex = i + 1; secondIndex < openEndCount; secondIndex++)
+            if (openEnds[i].gauge == openEnds[secondIndex].gauge &&
+                AbsoluteFixed(openEnds[i].position.x - openEnds[secondIndex].position.x) <= tolerance &&
+                AbsoluteFixed(openEnds[i].position.y - openEnds[secondIndex].position.y) <= tolerance &&
+                (sdword) DotProduct(&openEnds[i].direction, &openEnds[secondIndex].direction) < 0) gapCount++;
+    return gapCount;
 }
 
 static void
-BuildList(char *out, word max)
+BuildPartsList(char *outputBuffer, word bufferSize)
 {
-    char  *p = out;
-    word   s, i, n = 0;
-    Boolean any;
+    char  *textEnd = outputBuffer;
+    word   systemIndex, i, pieceIndex = 0;
+    Boolean anyPieces;
 
-    CollectEnds();
-    p = PutField(p, @StrList, 0);               /* "Gleise" */
-    p = PutS(p, "\r");
-    for (s = 0; s < NSYSTEM; s++) {
-        any = FALSE;
-        for (i = 0; i < systems[s].count; i++) {
-            if (!pieceCount[s][i] || !ROOM(300)) continue;
-            if (!any) {                         /* Zwischentitel */
-                p = PutField(p, @StrSystems, s);
-                p = PutS(p, "\r");
-                any = TRUE;
+    CollectOpenEnds();
+    textEnd = AppendListField(textEnd, @StrList, 0);               /* "Gleise" */
+    textEnd = AppendText(textEnd, "\r");
+    for (systemIndex = 0; systemIndex < SYSTEM_COUNT; systemIndex++) {
+        anyPieces = FALSE;
+        for (i = 0; i < trackSystems[systemIndex].pieceCount; i++) {
+            if (!pieceCounts[systemIndex][i] || !HAS_ROOM_FOR(300)) continue;
+            if (!anyPieces) {                         /* Zwischentitel */
+                textEnd = AppendListField(textEnd, @StrSystems, systemIndex);
+                textEnd = AppendText(textEnd, "\r");
+                anyPieces = TRUE;
             }
-            p = PutCount(p, pieceCount[s][i]);
-            p = PutPiece(p, s, i);
-            p = PutS(p, "\r");
-            n++;
+            textEnd = AppendCount(textEnd, pieceCounts[systemIndex][i]);
+            textEnd = AppendPieceDescription(textEnd, systemIndex, i);
+            textEnd = AppendText(textEnd, "\r");
+            pieceIndex++;
         }
     }
-    for (i = 0; i < sizeof(gauges) / sizeof(gauges[0]); i++) {
-        if (!flexCount[i] || !ROOM(300)) continue;
-        p = PutField(p, @StrList, 1);           /* "Flexgleis Spur " */
-        p = PutField(p, @StrGauges, i);
-        p = PutS(p, ": ");
-        p = PutM(p, flexLen[i]);
-        p = PutField(p, @StrList, 2);           /* " m in " */
-        p = PutN(p, flexCount[i], 1);
-        p = PutField(p, @StrList, 3);           /* " Stuecken" */
-        p = PutS(p, "\r");
-        n++;
+    for (i = 0; i < sizeof(gaugeDefinitions) / sizeof(gaugeDefinitions[0]); i++) {
+        if (!flexCounts[i] || !HAS_ROOM_FOR(300)) continue;
+        textEnd = AppendListField(textEnd, @StrList, 1);           /* "Flexgleis Spur " */
+        textEnd = AppendListField(textEnd, @StrGauges, i);
+        textEnd = AppendText(textEnd, ": ");
+        textEnd = AppendMeters(textEnd, flexLengthsMm[i]);
+        textEnd = AppendListField(textEnd, @StrList, 2);           /* " m in " */
+        textEnd = AppendNumber(textEnd, flexCounts[i], 1);
+        textEnd = AppendListField(textEnd, @StrList, 3);           /* " Stuecken" */
+        textEnd = AppendText(textEnd, "\r");
+        pieceIndex++;
     }
-    if (n) {
-        p = PutField(p, @StrList, 4);           /* "Strecke zusammen: " */
-        p = PutM(p, trackLen);
-        p = PutS(p, " m\r");
+    if (pieceIndex) {
+        textEnd = AppendListField(textEnd, @StrList, 4);           /* "Strecke zusammen: " */
+        textEnd = AppendMeters(textEnd, trackLengthMm);
+        textEnd = AppendText(textEnd, " m\r");
     } else {
-        p = PutField(p, @StrList, 5);           /* "Noch keine Gleise." */
-        p = PutS(p, "\r");
+        textEnd = AppendListField(textEnd, @StrList, 5);           /* "Noch keine Gleise." */
+        textEnd = AppendText(textEnd, "\r");
     }
 
-    any = FALSE;
-    for (i = 0; i < NSYM; i++) {
-        if (!symCount[i] || !ROOM(250)) continue;
-        if (!any) {
-            p = PutS(p, "\r");
-            p = PutField(p, @StrList, 6);       /* "Gebaeude und Zubehoer" */
-            p = PutS(p, "\r");
-            any = TRUE;
+    anyPieces = FALSE;
+    for (i = 0; i < CATALOG_COUNT; i++) {
+        if (!symbolCounts[i] || !HAS_ROOM_FOR(250)) continue;
+        if (!anyPieces) {
+            textEnd = AppendText(textEnd, "\r");
+            textEnd = AppendListField(textEnd, @StrList, 6);       /* "Gebaeude und Zubehoer" */
+            textEnd = AppendText(textEnd, "\r");
+            anyPieces = TRUE;
         }
-        p = PutCount(p, symCount[i]);
-        p = PutField(p, @StrSyms, i);
-        p = PutS(p, "\r");
+        textEnd = AppendCount(textEnd, symbolCounts[i]);
+        textEnd = AppendListField(textEnd, @StrSyms, i);
+        textEnd = AppendText(textEnd, "\r");
     }
-    if (!n) return;
+    if (!pieceIndex) return;
 
-    p = PutS(p, "\r");
-    p = PutField(p, @StrList, 7);               /* "Pruefung" */
-    p = PutS(p, "\r  ");
-    p = PutN(p, nJoints, 1);
-    p = PutField(p, @StrList, 8);               /* " Verbindungen, " */
-    p = PutN(p, nEnds, 1);
-    p = PutField(p, @StrList, 9);               /* " offene Gleisenden" */
-    n = CountGaps();
-    if (n) {
-        p = PutS(p, "\r  ");
-        p = PutN(p, n, 1);
-        p = PutField(p, @StrList, 10);          /* " fast geschlossene Luecken" */
+    textEnd = AppendText(textEnd, "\r");
+    textEnd = AppendListField(textEnd, @StrList, 7);               /* "Pruefung" */
+    textEnd = AppendText(textEnd, "\r  ");
+    textEnd = AppendNumber(textEnd, jointCount, 1);
+    textEnd = AppendListField(textEnd, @StrList, 8);               /* " Verbindungen, " */
+    textEnd = AppendNumber(textEnd, openEndCount, 1);
+    textEnd = AppendListField(textEnd, @StrList, 9);               /* " offene Gleisenden" */
+    pieceIndex = CountGaps();
+    if (pieceIndex) {
+        textEnd = AppendText(textEnd, "\r  ");
+        textEnd = AppendNumber(textEnd, pieceIndex, 1);
+        textEnd = AppendListField(textEnd, @StrList, 10);          /* " fast geschlossene Luecken" */
     }
-    if (flexMinR != 0xffff) {
-        p = PutS(p, "\r  ");
-        p = PutField(p, @StrList, 11);          /* "Kleinster Flexgleis-Radius: " */
-        p = PutN(p, flexMinR, 1);
-        p = PutS(p, " mm");
-        if (flexMinR < minR) p = PutField(p, @StrList, 12);
+    if (flexMinimumRadiusMm != 0xffff) {
+        textEnd = AppendText(textEnd, "\r  ");
+        textEnd = AppendListField(textEnd, @StrList, 11);          /* "Kleinster Flexgleis-Radius: " */
+        textEnd = AppendNumber(textEnd, flexMinimumRadiusMm, 1);
+        textEnd = AppendText(textEnd, " mm");
+        if (flexMinimumRadiusMm < minimumRadiusMm) textEnd = AppendListField(textEnd, @StrList, 12);
     }
 }
 
 /***********************************************************************
- *              RescaleAll
+ *              RescaleAllObjects
  ***********************************************************************
  * ZWECK:       Den vorhandenen Gleisplan auf einen neuen Massstab
  *              bringen: 1:20 -> 1:10 macht alles auf dem Blatt doppelt
  *              so gross.
- * PARAMETER:   from, to  alter und neuer Massstab
- * VORGEHEN:    Mitte jedes Objekts und seine Groesse mal from/to. Texte
+ * PARAMETER:   fromScale, toScale  alter und neuer Massstab
+ * VORGEHEN:    Mitte jedes Objekts und seine Groesse mal fromScale/toScale. Texte
  *              behalten ihre Schrift und werden nur verschoben.
  ***********************************************************************/
 static void
-RescaleAll(word from, word to)
+RescaleAllObjects(word fromScale, word toScale)
 {
-    GrObjAnchoredScaleData sd;
-    FPt c;
-    WWFixedAsDWord f = GrUDivWWFixed(MakeWWFixed(from), MakeWWFixed(to));
-    optr o;
+    GrObjAnchoredScaleData scaleData;
+    FixedPoint center;
+    WWFixedAsDWord scaleFactor = GrUDivWWFixed(MakeWWFixed(fromScale), MakeWWFixed(toScale));
+    optr object;
 
     Deselect();
     @call process::MSG_GEN_PROCESS_UNDO_IGNORE_ACTIONS(FALSE);
-    WW(sd.GOASD_scale.GOSD_xScale) = f;
-    WW(sd.GOASD_scale.GOSD_yScale) = f;
-    sd.GOASD_scaleAnchor = HANDLE_CENTER;
-    for (o = FirstChild(gBody, FALSE); o; o = NextChild(o)) {
-        GetCenter(o, &c);
-        c.x = GrMulWWFixed(c.x, f);
-        c.y = GrMulWWFixed(c.y, f);
-        if (!IsClass(o, (ClassStruct *) &TextGuardianClass))
-            @call o::MSG_GO_SCALE(&sd);
-        SetCenter(o, &c);
+    FixedAsDWord(scaleData.GOASD_scale.GOSD_xScale) = scaleFactor;
+    FixedAsDWord(scaleData.GOASD_scale.GOSD_yScale) = scaleFactor;
+    scaleData.GOASD_scaleAnchor = HANDLE_CENTER;
+    for (object = FirstChild(activeBody, FALSE); object; object = NextChild(object)) {
+        GetCenter(object, &center);
+        center.x = GrMulWWFixed(center.x, scaleFactor);
+        center.y = GrMulWWFixed(center.y, scaleFactor);
+        if (!IsClass(object, (ClassStruct *) &TextGuardianClass))
+            @call object::MSG_GO_SCALE(&scaleData);
+        SetCenter(object, &center);
     }
     @call process::MSG_GEN_PROCESS_UNDO_ACCEPT_ACTIONS();
 }

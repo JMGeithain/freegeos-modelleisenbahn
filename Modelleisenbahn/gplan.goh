@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Modelleisenbahn 1.0 fuer FreeGEOS
+ *  PROJEKT:   Modelleisenbahn 1.0.1 fuer FreeGEOS
  *  DATEI:     gplan.goh  -  Oberflaeche des Gleisplan-Teils:
  *                           Menue und Leiste "Anlage", Dialoge, Texte
  *
@@ -16,21 +16,9 @@
  *
  *  Listen sind durch | getrennt; die Reihenfolge darf sich nicht aendern.
  ***********************************************************************/
-/* Alle Texte, die das Programm selbst in die Statuszeile, in Listen
- * oder Meldungen schreibt, stehen als Daten in diesem Block - so
- * lassen sie sich mit ResEdit uebersetzen, ohne den Code anzufassen.
- * Listen sind durch | getrennt; die Reihenfolge der Eintraege ist
- * die Nummer, mit der der Code sie anspricht (PutField in gcmd.goh
- * holt den n-ten Eintrag). Wer einen Eintrag einfuegt, verschiebt
- * alle folgenden Nummern und muss die Tabellen im Code mitziehen.
- * Umlaute stehen als Oktalzahlen (\237 = ue), weil der Quelltext
- * reines ASCII ist; auf dem Blatt erscheinen sie im GEOS-Zeichensatz.
- * Gleissysteme und Spurweiten stehen in derselben Reihenfolge wie
- * systems[] und gauges[] in gtrack.goh, die Gleisarten wie die
- * K_...-Nummern; die Statuszeilen-Texte folgen T_NONE bis T_DIM. */
 @start StringsUI, data;
 
-/* Gleissysteme wie systems[] und Spurweiten wie gauges[] (gtrack.goh) */
+/* Gleissysteme wie trackSystems[] und Spurweiten wie gaugeDefinitions[] (gtrack.goh) */
 @chunk char StrSystems[] =
     "Z M\212rklin mini-club|"
     "N Fleischmann piccolo|"
@@ -47,12 +35,12 @@
     "G Piko";
 @chunk char StrGauges[] = "Z|N|TT|H0|H0e|H0m|S|0|1|G";
 
-/* Arten von Gleisstuecken K_STR ... K_BUF */
+/* Arten von Gleisstuecken KIND_STRAIGHT ... KIND_BUFFER_STOP */
 @chunk char StrKinds[] = "Gerade|Bogen|Weiche links|Weiche rechts|"
                          "Bogenweiche links|Bogenweiche rechts|Dreiwegweiche|"
                          "Y-Weiche|Kreuzung|DKW|Prellbock";
 
-/* Statuszeile: Erklaerung je Werkzeug (T_NONE ... T_DIM) */
+/* Statuszeile: Erklaerung je Werkzeug (TOOL_NONE ... TOOL_DIMENSION) */
 @chunk char StrHints[] =
     "GeoDraw-Werkzeug aktiv. F\237r Gleise und Geb\212ude ein Werkzeug der Leiste Anlage w\212hlen.|"
     "Gleis: auf ein offenes Gleisende klicken; ziehen bestimmt links, rechts oder die Richtung. Esc = fertig.|"
@@ -166,12 +154,12 @@
     GI_comp = @GPTrackControl, @GPFlexControl, @GPBoardControl,
               @GPSymbolControl, @GPDimControl, @GPListControl;
 }
-@object GPlanControlClass GPTrackControl = { GPCI_tool = T_TRACK; }
-@object GPlanControlClass GPFlexControl = { GPCI_tool = T_FLEX; }
-@object GPlanControlClass GPBoardControl = { GPCI_tool = T_BOARD; }
-@object GPlanControlClass GPSymbolControl = { GPCI_tool = T_SYMBOL; }
-@object GPlanControlClass GPDimControl = { GPCI_tool = T_DIM; }
-@object GPlanControlClass GPListControl = { GPCI_tool = T_LIST; }
+@object GPlanControlClass GPTrackControl = { GPCI_tool = TOOL_TRACK; }
+@object GPlanControlClass GPFlexControl = { GPCI_tool = TOOL_FLEX; }
+@object GPlanControlClass GPBoardControl = { GPCI_tool = TOOL_BOARD; }
+@object GPlanControlClass GPSymbolControl = { GPCI_tool = TOOL_SYMBOL; }
+@object GPlanControlClass GPDimControl = { GPCI_tool = TOOL_DIMENSION; }
+@object GPlanControlClass GPListControl = { GPCI_tool = TOOL_LIST; }
 
 @end PlanUI;
 
@@ -179,12 +167,6 @@
  * die Gruppe steht; darum ist jede ein eigener Block und am Anfang nicht
  * benutzbar. Die aufklappende Liste zeigt immer die aktuelle Wahl. */
 
-/* Ab hier stehen die Vorlagen der Leisten-Knoepfe, eine Gruppe je
- * Block (Gleis, Flexgleis, Platte, Gebaeude, Mass, Liste).
- * notDetachable heisst: Der Block wird nie als Fenster gezeigt;
- * GEOS verdoppelt seine Objekte fuer jede Leiste, in der die Gruppe
- * liegt. Zustand darf hier keiner stehen - der augenblickliche
- * Stand kommt beim Verdoppeln aus den Variablen. */
 @start TrackToolUI, notDetachable;
 @object GenItemGroupClass GTTrackTool = {
     GI_states = @default & ~GS_USABLE;
@@ -196,14 +178,14 @@
 }
 @object GenItemClass GTTrackItem = {
     GI_visMoniker = list { @GToolTrackMoniker };
-    GII_identifier = T_TRACK;
+    GII_identifier = TOOL_TRACK;
     ATTR_GEN_FOCUS_HELP = @HelpTrack;
 }
 @object GenItemGroupClass GTTrackSystem = {
     GI_states = @default & ~GS_USABLE;
     GI_comp = @GTS0, @GTS1, @GTS2, @GTS3, @GTS4, @GTS5, @GTS6, @GTS7,
               @GTS8, @GTS9, @GTS10, @GTS11, @GTS12;
-    GIGI_selection = DEF_SYSTEM;
+    GIGI_selection = DEFAULT_SYSTEM;
     GIGI_destination = process;
     GIGI_applyMsg = MSG_GP_SET_SYSTEM;
     HINT_ITEM_GROUP_MINIMIZE_SIZE;
@@ -255,7 +237,7 @@
 }
 @object GenItemClass GTFlexItem = {
     GI_visMoniker = list { @GToolFlexMoniker };
-    GII_identifier = T_FLEX;
+    GII_identifier = TOOL_FLEX;
     ATTR_GEN_FOCUS_HELP = @HelpFlex;
 }
 @end FlexToolUI;
@@ -271,7 +253,7 @@
 }
 @object GenItemClass GTBoardItem = {
     GI_visMoniker = list { @GToolBoardMoniker };
-    GII_identifier = T_BOARD;
+    GII_identifier = TOOL_BOARD;
     ATTR_GEN_FOCUS_HELP = @HelpBoard;
 }
 @end BoardToolUI;
@@ -287,7 +269,7 @@
 }
 @object GenItemClass GTSymbolItem = {
     GI_visMoniker = list { @GToolSymbolMoniker };
-    GII_identifier = T_SYMBOL;
+    GII_identifier = TOOL_SYMBOL;
     ATTR_GEN_FOCUS_HELP = @HelpSymbol;
 }
 @object GenTriggerClass GTSymbolButton = {
@@ -309,7 +291,7 @@
 }
 @object GenItemClass GTDimItem = {
     GI_visMoniker = list { @GToolDimMoniker };
-    GII_identifier = T_DIM;
+    GII_identifier = TOOL_DIMENSION;
     ATTR_GEN_FOCUS_HELP = @HelpDim;
 }
 @end DimToolUI;
@@ -331,12 +313,6 @@
     HINT_EXPAND_WIDTH_TO_FIT_PARENT;
     HINT_LEFT_JUSTIFY_CHILDREN;
 }
-/* Die Statuszeile ist ein einziges Textobjekt (GenGlyphClass), dessen
- * Inhalt der Prozess laufend austauscht: Erklaerung des Werkzeugs im
- * Ruhezustand, Masse und Hinweise waehrend eines Zugs (StatusHint und
- * StatusPreset in gcmd.goh bzw. gtool.goh). Das Leerzeichen als
- * Anfangstext haelt die Zeile auf ihrer Hoehe, damit das Fenster beim
- * ersten Text nicht springt. */
 @object GenGlyphClass GPStatus = {
     GI_visMoniker = " ";
     HINT_EXPAND_WIDTH_TO_FIT_PARENT;
@@ -345,12 +321,6 @@
 /***********************************************************************
  *              Menue "Anlage"
  ***********************************************************************/
-/* Das eigene Menue "Anlage": Die Gruppen (GIV_SUB_GROUP) erzeugen
- * die Trennstriche, jeder Knopf (GenTriggerClass) schickt seine
- * Nachricht MSG_GP_... an den Prozess; behandelt wird sie in
- * gcmd.goh. Hier steht also nur, was es gibt und wie es heisst -
- * was es tut, steht dort. Der Buchstabe vor dem Namen ist der
- * unterstrichene Hotkey und muss je Menue eindeutig sein. */
 @object GenInteractionClass GPPlanMenu = {
     GI_visMoniker = 'n', "Anlage";
     GI_comp = @GPToolMenu, @GPSysMenu, @GPTrackGroup, @GPExactGroup,
@@ -363,28 +333,20 @@
     GI_comp = @GPToolList2;
     GII_visibility = GIV_POPUP;
 }
-/* Die Werkzeugliste des Menues: GIGBT_EXCLUSIVE_NONE heisst, man darf
- * die Wahl auch wieder abwaehlen - dann ist kein eigenes Werkzeug
- * aktiv und der GeoDraw-Zeiger gilt. Entscheidend ist nicht die
- * Reihenfolge der Eintraege, sondern ihr GII_identifier (T_... aus
- * der Hauptdatei): Er wird als Auswahl an den Prozess geschickt
- * (MSG_GP_SET_TOOL) und sagt gtool.goh, was die Maus als naechstes
- * tut. Dieselben Werkzeuge stehen als Knoepfe in der Leiste; beide
- * Listen haelt der Prozess auf demselben Stand. */
 @object GenItemGroupClass GPToolList2 = {
     GI_comp = @GPM1, @GPM2, @GPM3, @GPM4, @GPM5;
     GIGI_behaviorType = GIGBT_EXCLUSIVE_NONE;
     GIGI_destination = process;
     GIGI_applyMsg = MSG_GP_SET_TOOL;
 }
-@object GenItemClass GPM1 = { GI_visMoniker = 'G', "Gleis"; GII_identifier = T_TRACK; }
-@object GenItemClass GPM2 = { GI_visMoniker = 'F', "Flexgleis"; GII_identifier = T_FLEX; }
-@object GenItemClass GPM3 = { GI_visMoniker = 'P', "Platte"; GII_identifier = T_BOARD; }
-@object GenItemClass GPM4 = { GI_visMoniker = 'b', "Geb\212ude"; GII_identifier = T_SYMBOL; }
-@object GenItemClass GPM5 = { GI_visMoniker = 'M', "Ma\247"; GII_identifier = T_DIM; }
+@object GenItemClass GPM1 = { GI_visMoniker = 'G', "Gleis"; GII_identifier = TOOL_TRACK; }
+@object GenItemClass GPM2 = { GI_visMoniker = 'F', "Flexgleis"; GII_identifier = TOOL_FLEX; }
+@object GenItemClass GPM3 = { GI_visMoniker = 'P', "Platte"; GII_identifier = TOOL_BOARD; }
+@object GenItemClass GPM4 = { GI_visMoniker = 'b', "Geb\212ude"; GII_identifier = TOOL_SYMBOL; }
+@object GenItemClass GPM5 = { GI_visMoniker = 'M', "Ma\247"; GII_identifier = TOOL_DIMENSION; }
 
 /* Spurweite und Gleissystem; steht auch in der Leiste und im Fenster
- * "Gleise". UseSystem() haelt alle drei Listen gleich. */
+ * "Gleise". UseTrackSystem() haelt alle drei Listen gleich. */
 @object GenInteractionClass GPSysMenu = {
     GI_visMoniker = 'S', "Spurweite";
     GI_comp = @GPSysList;
@@ -393,7 +355,7 @@
 @object GenItemGroupClass GPSysList = {
     GI_comp = @GPZ0, @GPZ1, @GPZ2, @GPZ3, @GPZ4, @GPZ5, @GPZ6, @GPZ7,
               @GPZ8, @GPZ9, @GPZ10, @GPZ11, @GPZ12;
-    GIGI_selection = DEF_SYSTEM;
+    GIGI_selection = DEFAULT_SYSTEM;
     GIGI_destination = process;
     GIGI_applyMsg = MSG_GP_SET_SYSTEM;
 }
@@ -435,13 +397,6 @@
 }
 
 /* Massstab der Zeichnung: 1:10 heisst, 10 cm Anlage sind 1 cm Papier */
-/* Einstellungen als Auswahlmenues: Der GII_identifier ist hier kein
- * blossser Zaehler, sondern der wirkliche Wert (Massstab, Gitter- und
- * Einrastweite in Millimetern, Vorgaben als OP_...-Bits). Darum kann
- * gcmd.goh die Auswahl ohne Umrechnung uebernehmen, und die Leiste
- * mit denselben Werten laesst sich einfach gleichstellen. Die
- * GIGI_selection bzw. Vorgabe am Listenobjekt ist der Startwert,
- * bevor ein Dokument etwas anderes vorgibt. */
 @object GenInteractionClass GPScaleMenu = {
     GI_visMoniker = 'M', "Ma\247stab der Zeichnung";
     GI_comp = @GPScaleList;
@@ -449,7 +404,7 @@
 }
 @object GenItemGroupClass GPScaleList = {
     GI_comp = @GPS1, @GPS2, @GPS5, @GPS10, @GPS15, @GPS20, @GPS25, @GPS50;
-    GIGI_selection = DEF_SCALE;
+    GIGI_selection = DEFAULT_SCALE;
     GIGI_destination = process;
     GIGI_applyMsg = MSG_GP_SET_SCALE;
 }
@@ -506,42 +461,25 @@
 }
 @object GenBooleanGroupClass GPOptList = {
     GI_comp = @GPO1, @GPO2, @GPO3, @GPO4;
-    GBGI_selectedBooleans = OP_DEFAULT;
+    GBGI_selectedBooleans = OPTION_DEFAULT;
     GBGI_destination = process;
     GBGI_applyMsg = MSG_GP_SET_OPTS;
 }
-@object GenBooleanClass GPO1 = { GI_visMoniker = 'l', "An Gleisenden anschlie\247en"; GBI_identifier = OP_SNAP; }
-@object GenBooleanClass GPO2 = { GI_visMoniker = '1', "Freie Gleise in 15-Grad-Schritten"; GBI_identifier = OP_ANGLE; }
-@object GenBooleanClass GPO3 = { GI_visMoniker = 'k', "Artikelnummern anschreiben"; GBI_identifier = OP_LABEL; }
-@object GenBooleanClass GPO4 = { GI_visMoniker = 'F', "Farbige Geb\212ude"; GBI_identifier = OP_COLOR; }
+@object GenBooleanClass GPO1 = { GI_visMoniker = 'l', "An Gleisenden anschlie\247en"; GBI_identifier = OPTION_SNAP; }
+@object GenBooleanClass GPO2 = { GI_visMoniker = '1', "Freie Gleise in 15-Grad-Schritten"; GBI_identifier = OPTION_ANGLE; }
+@object GenBooleanClass GPO3 = { GI_visMoniker = 'k', "Artikelnummern anschreiben"; GBI_identifier = OPTION_LABEL; }
+@object GenBooleanClass GPO4 = { GI_visMoniker = 'F', "Farbige Geb\212ude"; GBI_identifier = OPTION_COLOR; }
 
 @end PlanUI;
 
 /***********************************************************************
  *              Dialoge
  ***********************************************************************/
-/* Die Dialoge sind reine Eingabe: Sie sammeln Zahlen und Auswahl,
- * ausgewertet wird erst beim Knopf "Uebernehmen" bzw. "Einsetzen"
- * in gcmd.goh (Nachrichten MSG_GP_..._APPLY). Darum kann man einen
- * Dialog abbrechen, ohne dass sich am Plan etwas aendert, und die
- * Pruefung der Werte (zu klein, zu gross) steht an einer Stelle
- * im Prozess statt in jedem Feld.
- * Die Dialoge: Gleise waehlen, Gleis nach Mass, Kreis/Oval, Platte
- * nach Mass, Gebaeude und Landschaft, Stueckliste und Steigung. */
 @start PlanDlgUI;
 
 /* Gleise: System und Stueck waehlen, dann ins Blatt klicken oder mit dem
  * Knopf "Anfuegen" Stueck fuer Stueck weiterbauen. Das Fenster darf offen
  * bleiben. */
-/* Das Auswahlfenster arbeitet mit einer dynamischen Liste: Sie kennt
- * nur die Zahl der Zeilen und fragt den Prozess bei Bedarf nach dem
- * Namen einer Zeile (MSG_GP_PIECE_QUERY in gcmd.goh). So steht die
- * Stueckliste nur einmal im Programm (systems[] in gtrack.goh) statt
- * als hundert Menuepunkte in der Oberflaeche. Die Vorschau daneben
- * zeichnet das gewaehlte Stueck in der eingestellten Groesse.
- * Beim Gleis-Fenster kommt die Vorschau des Stuecks dazu (GPTPreview
- * mit GVI_track); Spurweite und System stehen auch im Menue, weil sie
- * zum ganzen Plan gehoeren und mitgespeichert werden. */
 @object GenInteractionClass GPTrackDialog = {
     GI_visMoniker = 'G', "Gleise";
     GI_comp = @GPTSysBox, @GPTMain, @GPTNote, @GPTAppend, @GPTTurn;
@@ -556,7 +494,7 @@
 @object GenItemGroupClass GPTSys = {
     GI_comp = @GPU0, @GPU1, @GPU2, @GPU3, @GPU4, @GPU5, @GPU6, @GPU7,
               @GPU8, @GPU9, @GPU10, @GPU11, @GPU12;
-    GIGI_selection = DEF_SYSTEM;
+    GIGI_selection = DEFAULT_SYSTEM;
     GIGI_destination = process;
     GIGI_applyMsg = MSG_GP_SET_SYSTEM;
     HINT_ITEM_GROUP_MINIMIZE_SIZE;
@@ -592,7 +530,7 @@
     GVI_attrs = @default & ~GVA_FOCUSABLE;
     GVI_horizAttrs = @default | GVDA_NO_LARGER_THAN_CONTENT | GVDA_NO_SMALLER_THAN_CONTENT;
     GVI_vertAttrs = @default | GVDA_NO_LARGER_THAN_CONTENT | GVDA_NO_SMALLER_THAN_CONTENT;
-    HINT_FIXED_SIZE = { SST_PIXELS | PREV_W, SST_PIXELS | PREV_H, 0 };
+    HINT_FIXED_SIZE = { SST_PIXELS | PREVIEW_WIDTH, SST_PIXELS | PREVIEW_HEIGHT, 0 };
 }
 @object GenGlyphClass GPTNote = {
     GI_visMoniker = "Am roten Punkt wird angeschlossen. Wenden wechselt das Ende.";
@@ -780,7 +718,7 @@
     GVI_attrs = @default & ~GVA_FOCUSABLE;
     GVI_horizAttrs = @default | GVDA_NO_LARGER_THAN_CONTENT | GVDA_NO_SMALLER_THAN_CONTENT;
     GVI_vertAttrs = @default | GVDA_NO_LARGER_THAN_CONTENT | GVDA_NO_SMALLER_THAN_CONTENT;
-    HINT_FIXED_SIZE = { SST_PIXELS | PREV_W, SST_PIXELS | PREV_H, 0 };
+    HINT_FIXED_SIZE = { SST_PIXELS | PREVIEW_WIDTH, SST_PIXELS | PREVIEW_HEIGHT, 0 };
 }
 @object GenValueClass GPYWidth = {
     GI_visMoniker = 'L', "L\212nge (mm):";
@@ -910,9 +848,6 @@
 @end PlanDlgUI;
 
 /* Vorschaubilder der beiden Auswahlfenster */
-/* Eigener Block fuer die beiden Vorschauen (Gleisstueck und Gebaeude):
- * Sie zeichnen im UI-Thread und melden ihre Groesse selbst
- * (GPrevClass in gsym.goh). */
 @start PrevUI;
 @object GPrevClass GPTPreview = { GVI_track = TRUE; }
 @object GPrevClass GPYPreview = {}

@@ -10,7 +10,8 @@ dazu das Menü und die Leiste **Anlage**.
 [Symbole](icon/vorschau.png) – diese Bilder sind aus den Tabellen des Programms
 berechnet.
 
-> **Stand:** Version 1.0, erprobt in FreeGEOS 6.0 Beta 1 (Basebox): Ovale in H0 und N,
+> **Stand:** Version 1.0.1 (sprechende Variablennamen, Verhalten
+> unverändert; Glossar in `ARCHITEKTUR.md`), erprobt in FreeGEOS 6.0 Beta 1 (Basebox): Ovale in H0 und N,
 > Gleise ansetzen, verschieben und drehen, Flexgleis, Platte, Gebäude, Maß, Stückliste,
 > Rückgängig, Speichern, Öffnen, Maßstabwechsel und Druck als PDF. Die anderen
 > Gleissysteme sind nachgerechnet, aber noch nicht im laufenden System gezeichnet.
@@ -18,7 +19,9 @@ berechnet.
 ## Installation
 
 `MOBAHN.GEO` (oder für das EC-System `MOBAHNEC.GEO`) aus dem Ordner `fertig` in
-den Ordner `WORLD` der FreeGEOS-Installation kopieren.
+den Ordner `WORLD` der FreeGEOS-Installation kopieren, die Hilfe
+`MOBAHNH.000` aus `fertig` nach `USERDATA\HELP` (F1 bzw. Fragezeichen
+öffnet sie). Nur eine Fassung mit demselben Token in `WORLD` liegen lassen.
 
 ## Spurweiten und Gleissysteme
 
@@ -120,7 +123,18 @@ mkmf && pmake depend
 pmake mobahn.geo mobahnec.geo
 ```
 
+- **1.0.1** – sprechende Variablennamen im ganzen Quelltext
+  (Planer-Engine-Glossar des Küchenplaners übertragen und
+  Modelleisenbahn-eigene Kurzcluster, Glossar in
+  `ARCHITEKTUR.md`), Verhalten unverändert; echte Hilfe
+  `MOBAHNH.000` im Paket.
+- **1.0** – erste Fassung.
+
 ---
 
 2026 © Johannes Möller, Syhra · Apache-2.0 · Marken- und Produktnamen gehören
 ihren Inhabern.
+
+## Echte GeoWrite-Hilfe (25. Dezember 2026)
+
+Aus `hilfe/HILFE-VORSCHLAG.TXT` wurde die compilierte Hilfedatei `fertig/MOBAHNH.000` („Modelleisenbahn Hilfe“) erzeugt (Berkeley-Systemschrift, Umlaute korrekt). Sie gehört nach `USERDATA\HELP`; F1 bzw. das Fragezeichen öffnet sie. Nur eine Sprachfassung mit demselben Langnamen darf dort liegen. In 1.0.1 unverändert übernommen.
