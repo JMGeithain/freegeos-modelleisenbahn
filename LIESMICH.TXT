@@ -1,4 +1,4 @@
-MODELLEISENBAHN 1.0 FÜR FREEGEOS
+MODELLEISENBAHN 1.0.1 FÜR FREEGEOS
 ================================
 
 Gleispläne für die Modelleisenbahn entwerfen: Spur Z, N, TT, H0, H0e,
@@ -33,5 +33,14 @@ GUT ZU WISSEN
   Gleismaße und Artikelnummern vor dem Kauf mit dem Katalog
   vergleichen.
 
+1.0.1: sprechende Variablennamen im Quelltext, Verhalten
+unveraendert; Hilfe MOBAHNH.000 im Paket.
+
 2026 (c) Johannes Möller, Syhra - Apache-2.0
 Marken- und Produktnamen gehören ihren Inhabern.
+
+HILFE: MOBAHNH.000 (Modelleisenbahn Hilfe) aus fertig\ nach USERDATA\HELP kopieren, F1 oeffnet die Hilfe.
+
+HILFE: MOBAHNH.000 (Modelleisenbahn Hilfe) aus fertig\ nach USERDATA\HELP kopieren, F1 oeffnet die Hilfe.
+
+HILFE: MOBAHNH.000 (Modelleisenbahn Hilfe) aus fertig\ nach USERDATA\HELP kopieren, F1 oeffnet die Hilfe.
