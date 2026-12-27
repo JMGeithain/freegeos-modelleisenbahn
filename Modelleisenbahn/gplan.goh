@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Modelleisenbahn 1.0.1 fuer FreeGEOS
+ *  PROJEKT:   Modelleisenbahn 1.1 fuer FreeGEOS
  *  DATEI:     gplan.goh  -  Oberflaeche des Gleisplan-Teils:
  *                           Menue und Leiste "Anlage", Dialoge, Texte
  *
@@ -32,7 +32,13 @@
     "S freie Ma\247e|"
     "0 Lenz|"
     "1 M\212rklin|"
-    "G Piko";
+    "G Piko|"
+    "H0 M\212rklin M-Gleis|"
+    "H0 Fleischmann Profi-Gleis|"
+    "H0 Roco geoLine|"
+    "N Minitrix|"
+    "G LGB|"
+    "Z Rokuhan";
 @chunk char StrGauges[] = "Z|N|TT|H0|H0e|H0m|S|0|1|G";
 
 /* Arten von Gleisstuecken KIND_STRAIGHT ... KIND_BUFFER_STOP */
@@ -183,8 +189,9 @@
 }
 @object GenItemGroupClass GTTrackSystem = {
     GI_states = @default & ~GS_USABLE;
-    GI_comp = @GTS0, @GTS1, @GTS2, @GTS3, @GTS4, @GTS5, @GTS6, @GTS7,
-              @GTS8, @GTS9, @GTS10, @GTS11, @GTS12;
+    GI_comp = @GTS0, @GTS18, @GTS1, @GTS16, @GTS2, @GTS3, @GTS4,
+              @GTS13, @GTS5, @GTS6, @GTS15, @GTS14, @GTS7, @GTS8,
+              @GTS9, @GTS10, @GTS11, @GTS12, @GTS17;
     GIGI_selection = DEFAULT_SYSTEM;
     GIGI_destination = process;
     GIGI_applyMsg = MSG_GP_SET_SYSTEM;
@@ -204,6 +211,12 @@
 @object GenItemClass GTS10 = { GI_visMoniker = "0  Lenz"; GII_identifier = 10; }
 @object GenItemClass GTS11 = { GI_visMoniker = "1  M\212rklin"; GII_identifier = 11; }
 @object GenItemClass GTS12 = { GI_visMoniker = "G  Piko"; GII_identifier = 12; }
+@object GenItemClass GTS13 = { GI_visMoniker = "H0  M\212rklin M-Gleis"; GII_identifier = 13; }
+@object GenItemClass GTS14 = { GI_visMoniker = "H0  Fleischmann Profi-Gleis"; GII_identifier = 14; }
+@object GenItemClass GTS15 = { GI_visMoniker = "H0  Roco geoLine"; GII_identifier = 15; }
+@object GenItemClass GTS16 = { GI_visMoniker = "N  Minitrix"; GII_identifier = 16; }
+@object GenItemClass GTS17 = { GI_visMoniker = "G  LGB"; GII_identifier = 17; }
+@object GenItemClass GTS18 = { GI_visMoniker = "Z  Rokuhan"; GII_identifier = 18; }
 @object GenTriggerClass GTTrackButton = {
     GI_states = @default & ~GS_USABLE;
     GI_visMoniker = "Gleise...";
@@ -353,8 +366,9 @@
     GII_visibility = GIV_POPUP;
 }
 @object GenItemGroupClass GPSysList = {
-    GI_comp = @GPZ0, @GPZ1, @GPZ2, @GPZ3, @GPZ4, @GPZ5, @GPZ6, @GPZ7,
-              @GPZ8, @GPZ9, @GPZ10, @GPZ11, @GPZ12;
+    GI_comp = @GPZ0, @GPZ18, @GPZ1, @GPZ16, @GPZ2, @GPZ3, @GPZ4,
+              @GPZ13, @GPZ5, @GPZ6, @GPZ15, @GPZ14, @GPZ7, @GPZ8,
+              @GPZ9, @GPZ10, @GPZ11, @GPZ12, @GPZ17;
     GIGI_selection = DEFAULT_SYSTEM;
     GIGI_destination = process;
     GIGI_applyMsg = MSG_GP_SET_SYSTEM;
@@ -372,6 +386,12 @@
 @object GenItemClass GPZ10 = { GI_visMoniker = "0  Lenz"; GII_identifier = 10; }
 @object GenItemClass GPZ11 = { GI_visMoniker = "1  M\212rklin"; GII_identifier = 11; }
 @object GenItemClass GPZ12 = { GI_visMoniker = "G  Piko"; GII_identifier = 12; }
+@object GenItemClass GPZ13 = { GI_visMoniker = "H0  M\212rklin M-Gleis"; GII_identifier = 13; }
+@object GenItemClass GPZ14 = { GI_visMoniker = "H0  Fleischmann Profi-Gleis"; GII_identifier = 14; }
+@object GenItemClass GPZ15 = { GI_visMoniker = "H0  Roco geoLine"; GII_identifier = 15; }
+@object GenItemClass GPZ16 = { GI_visMoniker = "N  Minitrix"; GII_identifier = 16; }
+@object GenItemClass GPZ17 = { GI_visMoniker = "G  LGB"; GII_identifier = 17; }
+@object GenItemClass GPZ18 = { GI_visMoniker = "Z  Rokuhan"; GII_identifier = 18; }
 
 @object GenInteractionClass GPTrackGroup = {
     GI_comp = @GPTrackDialog, @GPTurn, @GPAppend, @GPExactDialog, @GPOvalDialog;
@@ -492,8 +512,9 @@
     HINT_PLACE_MONIKER_TO_LEFT;
 }
 @object GenItemGroupClass GPTSys = {
-    GI_comp = @GPU0, @GPU1, @GPU2, @GPU3, @GPU4, @GPU5, @GPU6, @GPU7,
-              @GPU8, @GPU9, @GPU10, @GPU11, @GPU12;
+    GI_comp = @GPU0, @GPU18, @GPU1, @GPU16, @GPU2, @GPU3, @GPU4,
+              @GPU13, @GPU5, @GPU6, @GPU15, @GPU14, @GPU7, @GPU8,
+              @GPU9, @GPU10, @GPU11, @GPU12, @GPU17;
     GIGI_selection = DEFAULT_SYSTEM;
     GIGI_destination = process;
     GIGI_applyMsg = MSG_GP_SET_SYSTEM;
@@ -513,6 +534,12 @@
 @object GenItemClass GPU10 = { GI_visMoniker = "0  Lenz"; GII_identifier = 10; }
 @object GenItemClass GPU11 = { GI_visMoniker = "1  M\212rklin"; GII_identifier = 11; }
 @object GenItemClass GPU12 = { GI_visMoniker = "G  Piko"; GII_identifier = 12; }
+@object GenItemClass GPU13 = { GI_visMoniker = "H0  M\212rklin M-Gleis"; GII_identifier = 13; }
+@object GenItemClass GPU14 = { GI_visMoniker = "H0  Fleischmann Profi-Gleis"; GII_identifier = 14; }
+@object GenItemClass GPU15 = { GI_visMoniker = "H0  Roco geoLine"; GII_identifier = 15; }
+@object GenItemClass GPU16 = { GI_visMoniker = "N  Minitrix"; GII_identifier = 16; }
+@object GenItemClass GPU17 = { GI_visMoniker = "G  LGB"; GII_identifier = 17; }
+@object GenItemClass GPU18 = { GI_visMoniker = "Z  Rokuhan"; GII_identifier = 18; }
 @object GenInteractionClass GPTMain = {
     GI_comp = @GPTList, @GPTView;
     HINT_ORIENT_CHILDREN_HORIZONTALLY;

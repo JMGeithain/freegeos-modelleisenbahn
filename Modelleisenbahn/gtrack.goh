@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Modelleisenbahn 1.0.1 fuer FreeGEOS
+ *  PROJEKT:   Modelleisenbahn 1.1 fuer FreeGEOS
  *  DATEI:     gtrack.goh  -  Gleise: Spurweiten, Gleissysteme, Geometrie
  *
  *  Drei Tabellen beschreiben alles:
@@ -11,7 +11,8 @@
  *  NEUES GLEISSTUECK: Zeile hinten in pieces...[] und den Artikel an dieselbe
  *  Stelle in den Text Art...[] schreiben.
  *  NEUES SYSTEM: beides neu anlegen, Zeile hinten in trackSystems[], Namen in
- *  StrSystems und Eintraege in den drei Listen (gplan.goh).
+ *  StrSystems und Eintraege in den drei Listen (gplan.goh), Nummer in
+ *  systemDisplayOrder[]. SYSTEM_MAX und PIECE_MAX (mobahn.goc) muessen reichen.
  *  ACHTUNG: nur hinten anhaengen. Gespeicherte Gleisplaene merken sich die
  *  Nummern von System und Stueck.
  *
@@ -67,8 +68,11 @@ static const GaugeDefinition gaugeDefinitions[] = {
 #define KIND_CURVED_TURNOUT_RIGHT        5           /* Bogenweiche rechts */
 #define KIND_THREE_WAY_TURNOUT        6           /* Dreiwegweiche: straightLengthU; Abzweige radiusU, angle, leadInU, leadOutU */
 #define KIND_Y_TURNOUT        7           /* Y-Weiche: radiusU, angle je Seite */
-#define KIND_CROSSING         8           /* Kreuzung: straightLengthU, angle */
-#define KIND_DOUBLE_SLIP       9           /* Doppelkreuzungsweiche: straightLengthU, angle */
+#define KIND_CROSSING         8           /* Kreuzung: straightLengthU, angle; der zweite
+                                         * Strang ist leadInU lang (0 = gleich lang)
+                                         * und kreuzt nach links, wenn leadOutU
+                                         * nicht 0 ist, sonst nach rechts */
+#define KIND_DOUBLE_SLIP       9           /* Doppelkreuzungsweiche: wie Kreuzung */
 #define KIND_BUFFER_STOP       10          /* Gleis mit Prellbock: straightLengthU */
 
 typedef struct {
@@ -94,6 +98,13 @@ typedef struct {
 #define Y_TURNOUT(radiusU,angle)   { KIND_Y_TURNOUT, 0, radiusU, angle, 0, 0 }
 #define CROSSING_PIECE(lengthU,angle)   { KIND_CROSSING, lengthU, 0, angle, 0, 0 }
 #define DOUBLE_SLIP_PIECE(lengthU,angle) { KIND_DOUBLE_SLIP, lengthU, 0, angle, 0, 0 }
+/* Kreuzung und DKW mit verschieden langen Straengen: linke und rechte Ausfuehrung */
+#define CROSSING_PAIR(lengthU,secondLengthU,angle) \
+    { KIND_CROSSING, lengthU, 0, angle, secondLengthU, 1 }, \
+    { KIND_CROSSING, lengthU, 0, angle, secondLengthU, 0 }
+#define DOUBLE_SLIP_PAIR(lengthU,secondLengthU,angle) \
+    { KIND_DOUBLE_SLIP, lengthU, 0, angle, secondLengthU, 1 }, \
+    { KIND_DOUBLE_SLIP, lengthU, 0, angle, secondLengthU, 0 }
 #define BUFFER_PIECE(lengthU)      { KIND_BUFFER_STOP, lengthU, 0, 0, 0, 0 }
 
 /* Massgebend sind die Angaben der Hersteller. Wo sie das gerade Stueck
@@ -199,6 +210,75 @@ static const TrackPieceDefinition piecesG[] = {
     TURNOUT_PAIR(48231, 124308, 2250, 0, 0), TURNOUT_PAIR(60000, 156462, 2250, 0, 0),
     CROSSING_PIECE(32154, 3000), BUFFER_PIECE(0)
 };
+/* H0: Maerklin M-Gleis (Blechgleis), Parallelabstand 77,4 mm. Zur DKW 5207
+ * gehoert das Zwischenstueck 5208: 180 + 8 mm fuehren genau auf das
+ * Nachbargleis. */
+static const TrackPieceDefinition piecesH0M[] = {
+    STRAIGHT(18000), STRAIGHT(9000), STRAIGHT(7000), STRAIGHT(4500), STRAIGHT(3350), STRAIGHT(2250),
+    STRAIGHT(800),
+    CURVE(36000, 3000), CURVE(36000, 1500), CURVE(36000, 750), CURVE(43740, 3000),
+    CURVE(43740, 1500), CURVE(43740, 2428), CURVE(43740, 572), CURVE(28600, 4500),
+    TURNOUT_PAIR(18000, 43740, 2428, 0, 0), TURNOUT_PAIR(18000, 36000, 3000, 0, 0),
+    CURVED_TURNOUT_PAIR(36000, 3000, 7740), THREE_WAY_TURNOUT(18000, 43740, 2428, 0, 0),
+    CROSSING_PIECE(19300, 3000), CROSSING_PIECE(9800, 4857), DOUBLE_SLIP_PIECE(18000, 2428),
+    DOUBLE_SLIP_PIECE(19300, 3000), BUFFER_PIECE(0)
+};
+/* H0: Fleischmann Profi-Gleis, Parallelabstand 63,5 mm. Boegen zu 36 und 18
+ * Grad, zehn bilden einen Kreis. Kreuzung und DKW: 200 mm gerade, 210 mm
+ * schraeg. */
+static const TrackPieceDefinition piecesH0F[] = {
+    STRAIGHT(20000), STRAIGHT(10500), STRAIGHT(10000), STRAIGHT(1000),
+    CURVE(35650, 3600), CURVE(35650, 1800), CURVE(42000, 3600), CURVE(42000, 1800),
+    CURVE(48350, 1800), CURVE(54700, 1800), CURVE(64700, 1800),
+    TURNOUT_PAIR(20000, 64700, 1800, 0, 0), CURVED_TURNOUT_PAIR(35650, 3600, 6350),
+    THREE_WAY_TURNOUT(20000, 64700, 1800, 0, 0), CROSSING_PAIR(20000, 21000, 1800),
+    DOUBLE_SLIP_PAIR(20000, 21000, 1800), BUFFER_PIECE(10500)
+};
+/* H0: Roco geoLine, Parallelabstand 76,5 mm */
+static const TrackPieceDefinition piecesH0G[] = {
+    STRAIGHT(20000), STRAIGHT(18500), STRAIGHT(10000), STRAIGHT(7650),
+    CURVE(35800, 3000), CURVE(35800, 750), CURVE(43450, 3000), CURVE(43450, 750),
+    CURVE(51110, 3000), CURVE(50270, 2250),
+    TURNOUT_PAIR(20000, 50270, 2250, 0, 0), CURVED_TURNOUT_PAIR(43450, 3000, 7650),
+    THREE_WAY_TURNOUT(20000, 50270, 2250, 0, 0), DOUBLE_SLIP_PIECE(20000, 2250), BUFFER_PIECE(0)
+};
+/* N: Minitrix, Parallelabstand 33,6 mm. Die 15-Grad-Weiche hat vor und nach
+ * dem Bogen R4 gerade Stuecke. Die Bogenweichen R1/R2 fehlen: der Hersteller
+ * nennt 42 Grad, aber nicht, wo der aeussere Bogen beginnt. */
+static const TrackPieceDefinition piecesNTrix[] = {
+    STRAIGHT(10420), STRAIGHT(31260), STRAIGHT(7630), STRAIGHT(5420), STRAIGHT(5000), STRAIGHT(3360),
+    STRAIGHT(2790), STRAIGHT(1720),
+    CURVE(19460, 3000), CURVE(19460, 2400), CURVE(19460, 600),
+    CURVE(22820, 3000), CURVE(22820, 2400), CURVE(22820, 600),
+    CURVE(26180, 3000), CURVE(26180, 1500), CURVE(26180, 750),
+    CURVE(29540, 3000), CURVE(29540, 1500), CURVE(29540, 750),
+    CURVE(32900, 1500), CURVE(36260, 1500), CURVE(49260, 1500), CURVE(52620, 1500),
+    TURNOUT_PAIR(10420, 19460, 2400, 0, 0), TURNOUT_PAIR(11260, 36260, 1500, 215, 1718),
+    CURVED_TURNOUT_PAIR(32900, 3000, 3360),
+    CROSSING_PIECE(10420, 3000), CROSSING_PIECE(12980, 1500), DOUBLE_SLIP_PIECE(12980, 1500),
+    DOUBLE_SLIP_PIECE(10420, 3000), BUFFER_PIECE(5000)
+};
+/* G: LGB */
+static const TrackPieceDefinition piecesGLgb[] = {
+    STRAIGHT(30000), STRAIGHT(60000), STRAIGHT(120000), STRAIGHT(15000), STRAIGHT(8200), STRAIGHT(7500),
+    STRAIGHT(5200), STRAIGHT(4100),
+    CURVE(60000, 3000), CURVE(60000, 1500), CURVE(60000, 750), CURVE(78000, 3000),
+    CURVE(119500, 2250), CURVE(232000, 1500), CURVE(232000, 750),
+    TURNOUT_PAIR(30000, 60000, 3000, 0, 0), TURNOUT_PAIR(44000, 119500, 2250, 0, 0),
+    TURNOUT_PAIR(60000, 232000, 1500, 0, 0),
+    { KIND_CROSSING, 30000, 0, 3000, 34100, 0 }, BUFFER_PIECE(0)
+};
+/* Z: Rokuhan, Parallelabstand 25 mm */
+static const TrackPieceDefinition piecesZRoku[] = {
+    STRAIGHT(11000), STRAIGHT(5500), STRAIGHT(2500), STRAIGHT(22000), STRAIGHT(44000), STRAIGHT(11280),
+    STRAIGHT(5360),
+    CURVE(19500, 4500), CURVE(19500, 3000), CURVE(22000, 4500), CURVE(22000, 3000),
+    CURVE(24500, 3000), CURVE(27000, 3000), CURVE(49000, 1300), CURVE(17000, 4500),
+    CURVE(14500, 4500), CURVE(12700, 2600), CURVE(12000, 4500), CURVE(9500, 4500), CURVE(7000, 4500),
+    TURNOUT_PAIR(11000, 49000, 1300, 0, 0), TURNOUT_PAIR(5500, 12700, 2600, 0, 0),
+    CURVED_TURNOUT_PAIR(19500, 3000, 2500),
+    CROSSING_PIECE(11280, 1300), DOUBLE_SLIP_PIECE(11280, 1300), BUFFER_PIECE(4200)
+};
 
 #undef STRAIGHT
 #undef CURVE
@@ -208,6 +288,8 @@ static const TrackPieceDefinition piecesG[] = {
 #undef Y_TURNOUT
 #undef CROSSING_PIECE
 #undef DOUBLE_SLIP_PIECE
+#undef CROSSING_PAIR
+#undef DOUBLE_SLIP_PAIR
 #undef BUFFER_PIECE
 
 /* Artikelnummern in derselben Reihenfolge, durch | getrennt. Wo sie sich
@@ -243,6 +325,23 @@ static const TrackPieceDefinition piecesG[] = {
 @chunk char ArtG[]   = "35200|35201|35202|35203|35204|35208|35209|35211|35213|"
                        "35214|35215|G-R5 7,5|35217|35218|35220|35221|35228|35229|"
                        "35222|35223|35226|35227|35240|35280";
+@chunk char ArtH0M[] = "5106|5107|5129|5108|5109|5110|5208|5100|5101|5102|5200|"
+                       "5201|5206|5205|5120|5203|5204|5138|5139|5141|5142|5214|"
+                       "5114|5211|5207|5128|Prellbock";
+@chunk char ArtH0F[] = "6101|6102|6103|6107|6120|6122|6125|6127|6131|6133|6138|"
+                       "6170|6171|6174|6175|6157|6162|6163|6164|6165|6116";
+@chunk char ArtH0G[] = "61110|61111|61113|61112|61122|61129|61123|61130|61124|"
+                       "61128|61140|61141|61154|61155|61160|61164|Prellbock";
+@chunk char ArtNTrix[] = "14904|14902|14905|14906|14907|14909|14908|14903|14912|"
+                       "14914|14916|14922|14924|14926|14910|14911|14919|14920|"
+                       "14921|14929|14917|14927|14918|14928|14951|14953|14954|"
+                       "14955|14981|14983|14958|14973|14960|14968|14991";
+@chunk char ArtGLgb[] = "10000|10600|10610|10150|10080|10070|10050|10040|11000|"
+                       "11020|11040|15000|16000|18000|18020|12100|12000|16140|"
+                       "16040|18150|18050|13000|Prellbock";
+@chunk char ArtZRoku[] = "R001|R024|R030|R009|R083|R036|G 53,6|R002|R032|R004|"
+                       "R033|R014|R015|R012|R003|R005|R019|R011|R010|R018|R039|"
+                       "R040|R022|R023|R026|R027|R020|R034/R035|R013";
 @end StringsUI;
 
 typedef struct {
@@ -267,9 +366,24 @@ static const TrackSystemDefinition trackSystems[] = {
     SYSTEM_ENTRY(GAUGE_S,   piecesS,     @ArtS),
     SYSTEM_ENTRY(GAUGE_0,   pieces0Lenz, @Art0),
     SYSTEM_ENTRY(GAUGE_1,   pieces1Mae,  @Art1),
-    SYSTEM_ENTRY(GAUGE_G,   piecesG,     @ArtG)
+    SYSTEM_ENTRY(GAUGE_G,   piecesG,     @ArtG),
+    /* seit 1.1 */
+    SYSTEM_ENTRY(GAUGE_H0,  piecesH0M,   @ArtH0M),
+    SYSTEM_ENTRY(GAUGE_H0,  piecesH0F,   @ArtH0F),
+    SYSTEM_ENTRY(GAUGE_H0,  piecesH0G,   @ArtH0G),
+    SYSTEM_ENTRY(GAUGE_N,   piecesNTrix, @ArtNTrix),
+    SYSTEM_ENTRY(GAUGE_G,   piecesGLgb,  @ArtGLgb),
+    SYSTEM_ENTRY(GAUGE_Z,   piecesZRoku, @ArtZRoku)
 };
 #define SYSTEM_COUNT     (sizeof(trackSystems) / sizeof(trackSystems[0]))
+
+/* Reihenfolge zum Anzeigen, nach Spurweite sortiert. Die Nummern selbst
+ * muessen bleiben, weil sie in den Gleisplaenen gespeichert sind. Die drei
+ * Auswahllisten (GTS, GPZ, GPU in gplan.goh) stehen in derselben Folge. */
+static const byte systemDisplayOrder[SYSTEM_COUNT] = {
+    0, 18, 1, 16, 2, 3, 4, 13, 5, 6,
+    15, 14, 7, 8, 9, 10, 11, 12, 17
+};
 
 /***********************************************************************
  *              Straenge
@@ -391,6 +505,7 @@ MakeTrackPiece(TrackPiece *track, word systemIndex, word pieceIndex)
 {
     const TrackPieceDefinition *pieceDefinition = &trackSystems[systemIndex].pieces[pieceIndex];
     TrackPath *paths = track->paths;
+    dword secondLengthU;
     sword side = 1;
 
     memset(track, 0, sizeof(TrackPiece));
@@ -436,14 +551,17 @@ MakeTrackPiece(TrackPiece *track, word systemIndex, word pieceIndex)
         case KIND_CROSSING:
         case KIND_DOUBLE_SLIP:
             /* zwei Geraden, die sich in der Mitte schneiden */
+            secondLengthU = pieceDefinition->leadInU ? pieceDefinition->leadInU : pieceDefinition->straightLengthU;
             SetTrackPath(&paths[0], pieceDefinition->straightLengthU, 0, 0, 0, 0);
-            SetTrackPath(&paths[1], pieceDefinition->straightLengthU, 0, 0, 0, 0);
+            SetTrackPath(&paths[1], secondLengthU, 0, 0, 0, 0);
             paths[1].startDirection.x = GrQuickCosine(((dword) pieceDefinition->angleHundredths << 16) / 100);
             paths[1].startDirection.y = GrQuickSine(((dword) pieceDefinition->angleHundredths << 16) / 100);
+            if (pieceDefinition->leadOutU)      /* kreuzt nach links */
+                paths[1].startDirection.y = -(sdword) paths[1].startDirection.y;
             RenormalizeDirection(&paths[1].startDirection);
             paths[1].endDirection = paths[1].startDirection;
-            paths[1].start.x = pieceDefinition->straightLengthU / 2 - GrMulWWFixed(pieceDefinition->straightLengthU / 2, paths[1].startDirection.x);
-            paths[1].start.y = -(sdword) GrMulWWFixed(pieceDefinition->straightLengthU / 2, paths[1].startDirection.y);
+            paths[1].start.x = pieceDefinition->straightLengthU / 2 - GrMulWWFixed(secondLengthU / 2, paths[1].startDirection.x);
+            paths[1].start.y = -(sdword) GrMulWWFixed(secondLengthU / 2, paths[1].startDirection.y);
             break;
     }
     FindTrackEnds(track);
@@ -871,6 +989,11 @@ AppendPieceDescription(char *textEnd, word systemIndex, word pieceIndex)
     if (pieceDefinition->straightLengthU) {
         textEnd = AppendText(textEnd, " ");
         textEnd = AppendMillimetersFromU(textEnd, pieceDefinition->straightLengthU);
+        if (pieceDefinition->leadInU &&         /* Kreuzung: zweiter Strang */
+            (pieceDefinition->kind == KIND_CROSSING || pieceDefinition->kind == KIND_DOUBLE_SLIP)) {
+            textEnd = AppendText(textEnd, "/");
+            textEnd = AppendMillimetersFromU(textEnd, pieceDefinition->leadInU);
+        }
     }
     if (pieceDefinition->radiusU) {
         textEnd = AppendText(textEnd, (pieceDefinition->kind == KIND_CURVE || pieceDefinition->kind == KIND_CURVED_TURNOUT_LEFT || pieceDefinition->kind == KIND_CURVED_TURNOUT_RIGHT || !pieceDefinition->straightLengthU)

@@ -6,15 +6,17 @@ dazu das Menü und die Leiste **Anlage**.
 
 ![Modelleisenbahn in FreeGEOS](bilder/bildschirm.png)
 
-[Ovale](bilder/ovale.png) · [Gleisstücke](bilder/gleise.png) · [Gebäude und Landschaft](bilder/gebaeude.png) ·
+[Ovale](bilder/ovale.png) · [Gleisstücke](bilder/gleise.png) · [neue Weichen in 1.1](bilder/gleise-1.1.png) · [Gebäude und Landschaft](bilder/gebaeude.png) ·
 [Symbole](icon/vorschau.png) – diese Bilder sind aus den Tabellen des Programms
 berechnet.
 
-> **Stand:** Version 1.0.1 (sprechende Variablennamen, Verhalten
-> unverändert; Glossar in `ARCHITEKTUR.md`), erprobt in FreeGEOS 6.0 Beta 1 (Basebox): Ovale in H0 und N,
-> Gleise ansetzen, verschieben und drehen, Flexgleis, Platte, Gebäude, Maß, Stückliste,
-> Rückgängig, Speichern, Öffnen, Maßstabwechsel und Druck als PDF. Die anderen
-> Gleissysteme sind nachgerechnet, aber noch nicht im laufenden System gezeichnet.
+> **Stand:** Version 1.1 mit 19 Gleissystemen. Die sechs neuen Systeme sind
+> nachgerechnet (Kreise, Ovale mit und ohne Ausweichgleis, Weichenverbindungen), die
+> Fassung 1.1 ist aber noch nicht im laufenden FreeGEOS erprobt. Version 1.0 wurde in
+> FreeGEOS 6.0 Beta 1 (Basebox) erprobt: Ovale in H0 und N, Gleise ansetzen, verschieben
+> und drehen, Flexgleis, Platte, Gebäude, Maß, Stückliste, Rückgängig, Speichern, Öffnen,
+> Maßstabwechsel und Druck als PDF. Gleispläne aus 1.0 lassen sich weiter öffnen; ältere
+> Fassungen zählen Gleise der neuen Systeme nicht mit.
 
 ## Installation
 
@@ -27,16 +29,16 @@ den Ordner `WORLD` der FreeGEOS-Installation kopieren, die Hilfe
 
 | Spur | Schienenabstand | Maßstab | Gleise |
 |---|---|---|---|
-| Z | 6,5 mm | 1:220 | Märklin mini-club |
-| N | 9 mm | 1:160 | Fleischmann piccolo |
+| Z | 6,5 mm | 1:220 | Märklin mini-club, Rokuhan |
+| N | 9 mm | 1:160 | Fleischmann piccolo, Minitrix |
 | TT | 12 mm | 1:120 | Tillig Modellgleis |
-| H0 | 16,5 mm | 1:87 | Märklin C-Gleis, Märklin K-Gleis, Piko A-Gleis, Roco Line |
+| H0 | 16,5 mm | 1:87 | Märklin C-Gleis, K-Gleis und M-Gleis, Piko A-Gleis, Roco Line, Roco geoLine, Fleischmann Profi-Gleis |
 | H0e | 9 mm | 1:87 | Roco, Weichen von Tillig |
 | H0m | 12 mm | 1:87 | Weichen von Tillig, sonst Flexgleis |
 | S | 22,5 mm | 1:64 | freie Maße, kein Herstellersystem |
 | 0 | 32 mm | 1:45 | Lenz |
 | 1 | 45 mm | 1:32 | Märklin |
-| G | 45 mm | 1:22,5 | Piko |
+| G | 45 mm | 1:22,5 | Piko, LGB |
 
 Mehrere Spurweiten auf einem Blatt sind möglich. Verbunden werden nur Gleise
 derselben Spurweite. Andere Gleise lassen sich mit *Gleis nach Maß* eintippen.
@@ -93,8 +95,14 @@ Längen, Radien und Winkel stammen aus Unterlagen der Hersteller und aus
 Händlerangaben. Wo das gerade Stück einer Weiche nicht angegeben ist, ergibt es
 sich aus dem Parallelgleisabstand. Steht statt einer Artikelnummer eine
 Bezeichnung (z. B. „EW2 re“), ließ sich die Nummer nicht sicher ermitteln.
-Kreuzungen sind mit zwei gleich langen Strängen angenommen. Vor dem Kauf bitte
-mit dem Katalog vergleichen.
+Kreuzungen sind mit zwei gleich langen Strängen angenommen, außer bei Fleischmann
+Profi (200/210 mm) und LGB (300/341 mm). Vor dem Kauf bitte mit dem Katalog
+vergleichen.
+
+Nicht enthalten, weil die Maße nicht sicher zu ermitteln waren: Minitrix-Bogenweichen
+R1/R2 (14956/14957), Fleischmann-Schnellfahrweiche (6178–6181), Märklin-M-Kreuzung
+5215 und die LGB-Dreiwegweiche. Bei der Minitrix-15°-Weiche sind die geraden Stücke vor
+und nach dem Bogen aus dem Parallelabstand 33,6 mm berechnet.
 
 ## Technik
 
@@ -123,6 +131,9 @@ mkmf && pmake depend
 pmake mobahn.geo mobahnec.geo
 ```
 
+- **1.1** – sechs neue Gleissysteme: Märklin M-Gleis, Fleischmann Profi-Gleis, Roco
+  geoLine, Minitrix, LGB und Rokuhan; Auswahllisten und Stückliste nach Spurweite
+  sortiert; Kreuzungen und DKW mit verschieden langen Strängen, links und rechts.
 - **1.0.1** – sprechende Variablennamen im ganzen Quelltext
   (Planer-Engine-Glossar des Küchenplaners übertragen und
   Modelleisenbahn-eigene Kurzcluster, Glossar in

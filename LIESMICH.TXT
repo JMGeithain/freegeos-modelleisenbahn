@@ -1,4 +1,4 @@
-MODELLEISENBAHN 1.0.1 FÜR FREEGEOS
+MODELLEISENBAHN 1.1 FÜR FREEGEOS
 ================================
 
 Gleispläne für die Modelleisenbahn entwerfen: Spur Z, N, TT, H0, H0e,
@@ -8,7 +8,7 @@ GeoDraw und dazu das Menü und die Leiste "Anlage".
 INSTALLATION
   MOBAHN.GEO (oder MOBAHNEC.GEO für das Fehlerprüf-System) in den
   Ordner WORLD der FreeGEOS-Installation kopieren.
-  Erprobt in FreeGEOS 6.0 Beta 1.
+  Version 1.0 ist in FreeGEOS 6.0 Beta 1 erprobt, 1.1 noch nicht.
 
 SCHRITT FÜR SCHRITT
   1. Spurweite in der Leiste wählen.
@@ -32,6 +32,10 @@ GUT ZU WISSEN
   erkennt sie sonst nicht mehr.
   Gleismaße und Artikelnummern vor dem Kauf mit dem Katalog
   vergleichen.
+
+1.1: sechs neue Gleissysteme (H0 Märklin M-Gleis, Fleischmann Profi,
+Roco geoLine; N Minitrix; G LGB; Z Rokuhan), Listen nach Spurweite
+sortiert.
 
 1.0.1: sprechende Variablennamen im Quelltext, Verhalten
 unveraendert; Hilfe MOBAHNH.000 im Paket.

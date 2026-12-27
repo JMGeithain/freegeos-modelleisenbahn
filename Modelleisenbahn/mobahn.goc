@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Modelleisenbahn 1.0.1 fuer FreeGEOS
+ *  PROJEKT:   Modelleisenbahn 1.1 fuer FreeGEOS
  *  DATEI:     mobahn.goc  -  Hauptdatei: Typen, Klassen, Variablen,
  *                            Programm- und Dokumentobjekte
  *
@@ -182,8 +182,8 @@
 #define COLOR_COUNT          16
 
 #define OPEN_END_MAX          300             /* so viele offene Gleisenden */
-#define SYSTEM_MAX          16              /* Platz fuer Gleissysteme ... */
-#define PIECE_MAX        32              /* ... mit je so vielen Stuecken */
+#define SYSTEM_MAX          24              /* Platz fuer Gleissysteme ... */
+#define PIECE_MAX        40              /* ... mit je so vielen Stuecken */
 #define SYMBOL_MAX          64              /* Platz fuer Gebaeude */
 #define SNAP_POINTS         7               /* Fangweite in Punkten auf dem Blatt */
 #define ATTRIBUTE_CHUNK      0x10            /* Attributtabelle in ihrem VM-Block */
@@ -488,7 +488,7 @@ static FixedPoint   freeTrackDirection  = { 0x10000, 0 }; /* Richtung frei liege
     HINT_CENTER_CHILDREN_HORIZONTALLY;
 }
 @object GenGlyphClass GDAbout1 = { GI_visMoniker = "Modelleisenbahn"; }
-@object GenGlyphClass GDAbout2 = { GI_visMoniker = "Version 1.0.1"; }
+@object GenGlyphClass GDAbout2 = { GI_visMoniker = "Version 1.1"; }
 @object GenGlyphClass GDAboutLogo = { GI_visMoniker = list { @MAboutLogo }; }
 @object GenGlyphClass GDAbout4 = { GI_visMoniker = "2026 \251 by M\232llerjaner"; }
 @object GenGlyphClass GDAbout5 = { GI_visMoniker = "Johannes M\232ller, Syhra"; }
