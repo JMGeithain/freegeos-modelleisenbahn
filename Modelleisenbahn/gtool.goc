@@ -1,0 +1,941 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Modelleisenbahn 1.1.2 fuer FreeGEOS
+ *  DATEI:     gtool.goc  -  Werkzeuge: Maus, Anschliessen, Vorschau,
+ *                           Einsetzen
+ *
+ *  Ablauf eines Zugs:
+ *    Druecken   ToolStart()  offene Gleisenden einsammeln, Anfang suchen
+ *    Ziehen     ToolMove()   Lage neu bestimmen, Vorschau und Masse zeigen
+ *    Loslassen  ToolEnd()    Objekte erzeugen
+ *
+ *  Die Vorschau besteht aus einer Liste von Strichen (ghostLines[]), die
+ *  invertierend gezeichnet werden; nochmal zeichnen loescht sie wieder.
+ *
+ *  SPDX-License-Identifier: Apache-2.0
+ *  2026 (c) Johannes Moeller, Syhra
+ *
+ ***********************************************************************/
+
+@include <stdapp.goh>
+@include <spool.goh>
+@include <grobj.goh>
+@include <ruler.goh>
+@include <impex.goh>
+@include <spell.goh>
+@include <Objects/splineC.goh>
+@include <Objects/bitmapC.goh>
+@include <Objects/colorC.goh>
+@include <Objects/styles.goh>
+@include <Objects/vTextC.goh>
+@include <Objects/Text/tCtrlC.goh>
+@include <Objects/gViewCC.goh>
+@include <Objects/gEditCC.goh>
+@include <Objects/gToolCC.goh>
+@include <Objects/gDCtrlC.goh>
+#include <vm.h>
+#include <chunkarr.h>
+#include <token.h>
+#include <uDialog.h>
+#include <input.h>
+#include <char.h>
+#include <initfile.h>
+#include <Ansi/string.h>
+
+@include "gtypes.goh"
+@include "gclasses.goh"
+@include "gstate.goh"
+@include "gmath.goh"
+@include "gtrack.goh"
+@include "gsym.goh"
+@include "gobj.goh"
+@include "gliste.goh"
+@include "gtool.goh"
+@include "gcmd.goh"
+@include "gctrl.goh"
+@include "gdoc.goh"
+
+/* Objekte und Texte aus dem Hauptmodul (mobahn.goc, gplan.goh) */
+@extern object GDHead;
+@extern object GPBoardControl;
+@extern object GPDimControl;
+@extern object GPFlexControl;
+@extern object GPStatus;
+@extern object GPSymbolControl;
+@extern object GPToolList2;
+@extern object GPTrackControl;
+@extern chunk StrHints;
+@extern chunk StrSyms;
+@extern chunk StrWords;
+@extern chunk UndoBoard;
+@extern chunk UndoDim;
+@extern chunk UndoSymbol;
+@extern chunk UndoTrack;
+
+
+#pragma code_seg("ToolCode")
+
+#define GHOST_LINE_MAX    64                  /* Striche der Vorschau */
+
+/* ein Strich der Vorschau, in ganzen Punkten auf dem Blatt */
+typedef struct { sword x1, y1, x2, y2; } GhostLine;
+
+static GhostLine ghostLines[GHOST_LINE_MAX];
+static word    ghostLineCount = 0;              /* aufgebaute Striche */
+static Boolean ghostVisible = FALSE;         /* gerade auf dem Bildschirm */
+Boolean mouseDragging = FALSE;        /* Maustaste ist unten */
+
+static FixedPoint   dragStart, dragEnd;                    /* Anfang und Ende des Zugs */
+FixedPoint   hookPoint, hookDirection;              /* Anschlusspunkt und seine Richtung */
+word  hookEndIndex;                   /* Nummer in openEnds[], OPEN_END_MAX = frei */
+TrackPiece firstDragTrack, secondDragTrack;                  /* Gleise, die der Zug ergibt */
+word  dragTrackCount;                    /* wie viele davon gelten: 0, 1, 2 */
+word  usedEndIndex;                    /* Ende von firstDragTrack, das angeschlossen ist */
+static FixedPoint   symbolPosition;                    /* Gebaeude: Mitte */
+
+/* stehen in gcmd.goh */
+
+#define CATCH_POINTS    10                  /* Fangweite fuer Gleisenden in Punkten */
+
+/***********************************************************************
+ *              Statuszeile
+ ***********************************************************************/
+/* Text in die Statuszeile unter dem Blatt schreiben */
+static void
+SetStatusText(char *statusText)
+{
+    @call GPStatus::MSG_GEN_REPLACE_VIS_MONIKER_TEXT(statusText, VUM_NOW);
+}
+
+/* Erklaerung zum gewaehlten Werkzeug */
+void
+ShowToolHint(void) {
+    char textBuffer[200];
+
+    AppendListField(textBuffer, @StrHints, currentTool);
+    SetStatusText(textBuffer);
+}
+
+/* Meldung mit OK-Knopf; messageText ist ein Textbaustein aus StringsUI */
+void
+ShowMessage(optr messageText) {
+    MemLock(OptrToHandle(messageText));
+    UserStandardDialog(0, 0, 0, 0, LMemDeref(messageText),
+                       (CDT_NOTIFICATION << CDBF_DIALOG_TYPE_OFFSET) |
+                       (GIT_NOTIFICATION << CDBF_INTERACTION_TYPE_OFFSET));
+    MemUnlock(OptrToHandle(messageText));
+}
+
+/***********************************************************************
+ *              Vorschau
+ ***********************************************************************
+ * Beim Ziehen ist noch kein Zeichenobjekt da, nur ein Umriss aus
+ * hoechstens GHOST_LINE_MAX Strichen. Er wird mit MM_INVERT gezeichnet, d.chordLengthU.
+ * die Bildpunkte werden umgekehrt. Dieselben Striche ein zweites Mal
+ * gezeichnet stellen das Bild wieder her - so braucht nichts neu
+ * aufgebaut zu werden.
+ *
+ * Ablauf bei jeder Mausbewegung:
+ *    GhostHide()            alten Umriss wegnehmen, Liste leeren
+ *    GhostAdd, GhostTrack   neue Striche sammeln (in ShowDragPreview)
+ *    GhostShow()            neuen Umriss zeigen
+ ***********************************************************************/
+
+/* Striche auf dem Bildschirm umkehren (zeichnen oder loeschen) */
+static void _near
+GhostFlip(void)
+{
+    GStateHandle graphicsState;
+    word i;
+
+    if (!ghostLineCount) return;
+    graphicsState = @call activeBody::MSG_GB_CREATE_GSTATE();
+    if (!graphicsState) return;
+    GrSetMixMode(graphicsState, MM_INVERT);
+    GrSetLineWidth(graphicsState, 0);                      /* 0 = duennste Linie */
+    for (i = 0; i < ghostLineCount; i++)
+        GrDrawLine(graphicsState, ghostLines[i].x1, ghostLines[i].y1, ghostLines[i].x2, ghostLines[i].y2);
+    GrDestroyState(graphicsState);
+}
+
+/* Vorschau vom Bildschirm nehmen und die Strichliste leeren */
+static void _near
+GhostHide(void)
+{
+    if (ghostVisible) GhostFlip();
+    ghostVisible = FALSE;
+    ghostLineCount = 0;
+}
+
+/* die gesammelten Striche zeigen */
+static void _near
+GhostShow(void)
+{
+    GhostFlip();
+    ghostVisible = TRUE;
+}
+
+/* 16.16 auf ganze Punkte runden */
+#define RoundToPoint(value)  ((sword) IntegerOf((value) + 0x8000))
+
+/* einen Strich von fromPoint nach toPoint vormerken */
+static void _near
+GhostAdd(FixedPoint *fromPoint, FixedPoint *toPoint)
+{
+    GhostLine *ghostLine;
+
+    if (ghostLineCount >= GHOST_LINE_MAX) return;
+    ghostLine = &ghostLines[ghostLineCount++];
+    ghostLine->x1 = RoundToPoint(fromPoint->x); ghostLine->y1 = RoundToPoint(fromPoint->y);
+    ghostLine->x2 = RoundToPoint(toPoint->x); ghostLine->y2 = RoundToPoint(toPoint->y);
+}
+
+/* Umriss eines gedrehten Rechtecks: Mitte center, x-Achse direction, Groesse boxWidth x boxDepth */
+static void _near
+GhostBox(FixedPoint *center, FixedPoint *direction, WWFixedAsDWord boxWidth, WWFixedAsDWord boxDepth)
+{
+    FixedPoint halfWidthVector, halfDepthVector, corners[4];
+    word i;
+
+    halfWidthVector.x = -(sdword) direction->y;                       /* halfWidthVector = direction um 90 Grad gedreht */
+    halfWidthVector.y = direction->x;
+    PointAlong(&halfDepthVector, center, &halfWidthVector, -(sdword) boxDepth / 2);          /* Mitte der oberen Kante */
+    PointAlong(&corners[0], &halfDepthVector, direction, -(sdword) boxWidth / 2);
+    PointAlong(&corners[1], &halfDepthVector, direction, (sdword) boxWidth / 2);
+    PointAlong(&corners[2], &corners[1], &halfWidthVector, boxDepth);
+    PointAlong(&corners[3], &corners[0], &halfWidthVector, boxDepth);
+    /* Ecken reihum verbinden; & 3 fuehrt nach der letzten zur ersten */
+    for (i = 0; i < 4; i++) GhostAdd(&corners[i], &corners[(i + 1) & 3]);
+}
+
+/* Umriss eines Gleisstuecks: Mittellinien und ein Querstrich je Ende */
+static void
+GhostTrack(TrackPiece *track)
+{
+    FixedPoint  pathPoints[PATH_POINT_MAX], firstPoint, secondPoint, offsetVector;
+    word i, pointIndex, pointCount;
+    WWFixedAsDWord halfRailSpacing = PtFromU(gaugeDefinitions[track->gauge].railSpacingU);
+
+    for (i = 0; i < track->pathCount; i++) {
+        pointCount = TrackPathPoints(&track->paths[i], 0, pathPoints, TRUE);
+        for (pointIndex = 0; pointIndex < pointCount; pointIndex++) {
+            secondPoint.x = track->origin.x + PtFromU(pathPoints[pointIndex].x);
+            secondPoint.y = track->origin.y + PtFromU(pathPoints[pointIndex].y);
+            if (pointIndex) GhostAdd(&firstPoint, &secondPoint);
+            firstPoint = secondPoint;
+        }
+    }
+    for (i = 0; i < track->endCount; i++) {
+        EndPositionOnSheet(track, i, &firstPoint);
+        offsetVector.x = -(sdword) track->ends[i].direction.y;
+        offsetVector.y = track->ends[i].direction.x;
+        PointAlong(&secondPoint, &firstPoint, &offsetVector, halfRailSpacing);
+        PointAlong(&firstPoint, &firstPoint, &offsetVector, -(sdword) halfRailSpacing);
+        GhostAdd(&firstPoint, &secondPoint);
+    }
+}
+
+/***********************************************************************
+ *              SnapPoint
+ ***********************************************************************
+ * ZWECK:       Mauspunkt fuer Masse und Platten einrasten.
+ * VORGEHEN:    Zuerst an einem offenen Gleisende, sonst auf dem Fang-
+ *              raster. Das Raster ist in Massen am Modell gemeint, darum
+ *              der Umweg ueber Millimeter.
+ ***********************************************************************/
+static void
+SnapPoint(FixedPoint *point, Boolean toEnds)
+{
+    word i;
+
+    if (toEnds && (planOptions & OPTION_SNAP)) {
+        i = FindOpenEnd(point, MakeWWFixed(SNAP_POINTS), ANY_GAUGE, OPEN_END_MAX);
+        if (i != OPEN_END_MAX) { *point = openEnds[i].position; return; }
+    }
+    point->x = PtFromMm(SnapMm(MmFromPt(point->x)));
+    point->y = PtFromMm(SnapMm(MmFromPt(point->y)));
+}
+
+/* Richtung und Laenge von fromPoint nach toPoint; FALSE, wenn zu kurz */
+Boolean
+DirectionAndLength(FixedPoint *fromPoint, FixedPoint *toPoint, FixedPoint *directionOut, WWFixedAsDWord *lengthOut) {
+    *lengthOut = VectorLength(toPoint->x - fromPoint->x, toPoint->y - fromPoint->y);
+    if (*lengthOut < 0x10000) return FALSE;           /* kuerzer als 1 Punkt */
+    directionOut->x = GrSDivWWFixed(toPoint->x - fromPoint->x, *lengthOut);
+    directionOut->y = GrSDivWWFixed(toPoint->y - fromPoint->y, *lengthOut);
+    return TRUE;
+}
+
+/* Richtung auf ein Vielfaches von 15 Grad einrasten: diejenige nehmen, die
+ * am besten passt (groesstes Skalarprodukt) */
+static void
+SnapDirection(FixedPoint *direction)
+{
+    FixedPoint  candidate, bestDirection;
+    WWFixedAsDWord dotProduct, bestDotProduct = 0;
+    word i;
+
+    if (!(planOptions & OPTION_ANGLE)) { RenormalizeDirection(direction); return; }
+    bestDirection = *direction;
+    for (i = 0; i < 24; i++) {
+        candidate.x = GrQuickCosine(MakeWWFixed(i * 15));
+        candidate.y = GrQuickSine(MakeWWFixed(i * 15));
+        dotProduct = DotProduct(direction, &candidate);
+        if ((sdword) dotProduct <= (sdword) bestDotProduct) continue;
+        bestDotProduct = dotProduct;
+        bestDirection = candidate;
+    }
+    *direction = bestDirection;
+    RenormalizeDirection(direction);
+}
+
+/* Das Folgende liegt in einem eigenen Code-Block: GEOS laedt Code
+ * blockweise, kleine Bloecke schonen den Speicher. */
+#pragma code_seg("BuildCode")
+
+/***********************************************************************
+ *              Masslinie
+ ***********************************************************************
+ * ZWECK:       Linie mit schraegen Strichen an den Enden und der Laenge
+ *              in Zentimetern darueber. Der Text ist immer von unten oder
+ *              von rechts lesbar.
+ * PARAMETER:   fromPoint, toPoint   Anfang und Ende auf dem Blatt
+ * VORGEHEN:    direction zeigt in Leserichtung des Textes, perpendicular senkrecht dazu nach
+ *              unten. Linie, zwei Schraegstriche und Text werden erzeugt,
+ *              bleiben markiert und werden zuletzt gruppiert.
+ ***********************************************************************/
+static void
+AddDimension(FixedPoint *fromPoint, FixedPoint *toPoint)
+{
+    static const FixedPoint xDirection = { 0x10000, 0 };
+    char  textBuffer[20];
+    FixedPoint   direction, perpendicular, center, labelCenter, offsetVector;
+    WWFixedAsDWord length, labelAngle;
+    optr  object;
+    word  i;
+
+    if (!DirectionAndLength(fromPoint, toPoint, &direction, &length)) return;
+    if ((sdword) direction.x < -0x200 || (AbsoluteFixed(direction.x) <= 0x200 && (sdword) direction.y > 0)) {
+        direction.x = -(sdword) direction.x;                    /* Leserichtung herstellen */
+        direction.y = -(sdword) direction.y;
+    }
+    perpendicular.x = -(sdword) direction.y;                        /* senkrecht zur Masslinie */
+    perpendicular.y = direction.x;
+    center.x = fromPoint->x + (sdword) (toPoint->x - fromPoint->x) / 2;
+    center.y = fromPoint->y + (sdword) (toPoint->y - fromPoint->y) / 2;
+    Deselect();
+    object = NewShape((ClassStruct *) &LineClass, &center, toPoint->x - fromPoint->x, toPoint->y - fromPoint->y, (FixedPoint *) &xDirection);
+    SetStyle(object, COLOR_NONE, COLOR_BLACK_PLAN, HAIRLINE, LE_BUTTCAP, MARK_DIM, 1);
+    AddShape(object);
+    for (i = 0; i < 2; i++) {
+        /* Schraegstrich, 6 Punkt lang */
+        offsetVector.x = direction.x * 2 - perpendicular.x * 2;
+        offsetVector.y = direction.y * 2 - perpendicular.y * 2;
+        object = NewShape((ClassStruct *) &LineClass, i ? toPoint : fromPoint, offsetVector.x * 2, offsetVector.y * 2, (FixedPoint *) &xDirection);
+        SetStyle(object, COLOR_NONE, COLOR_BLACK_PLAN, 0xc000, LE_BUTTCAP, 0, 0);
+        AddShape(object);
+    }
+    /* Laenge als Text, 6 Punkt ueber der Linie und mit ihr gedreht */
+    AppendCentimeters(textBuffer, MmFromPt(length));
+    PointAlong(&labelCenter, &center, &perpendicular, -MakeWWFixed(6));
+    labelAngle = 0;
+    if (AbsoluteFixed(direction.y) > 0x200) {
+        labelAngle = GrQuickArcSine(AbsoluteFixed(direction.y), 1);
+        if ((sdword) direction.y > 0) labelAngle = MakeWWFixed(360) - labelAngle;
+    }
+    AddText(&labelCenter, 44, 11, textBuffer, 9, labelAngle, 0);
+    GroupSelected();
+}
+
+#pragma code_seg("ToolCode")
+
+/***********************************************************************
+ *              Gleise einsetzen
+ ***********************************************************************/
+
+/***********************************************************************
+ *              PlaceDragTracks
+ ***********************************************************************
+ * ZWECK:       firstDragTrack (und secondDragTrack) als Objekte anlegen und merken, wo es
+ *              weitergeht: am durchgehenden Ende des neuen Gleises.
+ ***********************************************************************/
+void
+PlaceDragTracks(void) {
+    char articleText[24], *articlePointer = NULL;
+    word trackIndex;
+
+    if (!dragTrackCount) return;
+    if ((planOptions & OPTION_LABEL) && firstDragTrack.markKind == MARK_PIECE) {
+        AppendListField(articleText, trackSystems[firstDragTrack.pieceId >> 8].articleNumbers, firstDragTrack.pieceId & 0xff);
+        articlePointer = articleText;
+    }
+    AddTrackPiece(&firstDragTrack, articlePointer);
+    if (dragTrackCount > 1) AddTrackPiece(&secondDragTrack, NULL);
+    haveLastEnd = FALSE;
+    if (dragTrackCount == 1 && firstDragTrack.endCount > 1) {
+        /* Anschluss an der Spitze: weiter am Ende des ersten Strangs;
+         * sonst weiter an der Spitze. Kreuzung: gerade hindurch. */
+        if (firstDragTrack.kind == KIND_CROSSING || firstDragTrack.kind == KIND_DOUBLE_SLIP) trackIndex = usedEndIndex ^ 1;
+        else trackIndex = usedEndIndex ? 0 : 1;
+        EndPositionOnSheet(&firstDragTrack, trackIndex, &lastEndPosition);
+        lastEndDirection = firstDragTrack.ends[trackIndex].direction;
+        lastGauge = firstDragTrack.gauge;
+        haveLastEnd = TRUE;
+    }
+}
+
+/* dasselbe als ein Schritt fuer "Rueckgaengig" */
+void
+PlaceDragTracksUndoable(void) {
+    if (!dragTrackCount) return;
+    UndoBegin(@UndoTrack);
+    MakeBegin();
+    PlaceDragTracks();
+    MakeEnd();
+    UndoEnd();
+    Deselect();
+    RefreshSheet();
+}
+
+/* aktuelles Stueck an hookPoint/hookDirection ansetzen; endIndex = Ende, das dort liegt */
+void
+HookTrackPiece(word endIndex) {
+    MakeTrackPiece(&firstDragTrack, currentSystem, currentPiece);
+    if (endIndex >= firstDragTrack.endCount) endIndex = 0;
+    AttachTrackPiece(&firstDragTrack, endIndex, &hookPoint, &hookDirection);
+    usedEndIndex = endIndex;
+    dragTrackCount = 1;
+}
+
+/***********************************************************************
+ *              ChooseAttachEnd
+ ***********************************************************************
+ * ZWECK:       Beim Ziehen bestimmt die Maus, wie herum das Stueck liegt:
+ *              Bogen nach links oder rechts, Weiche von der Spitze oder
+ *              vom Abzweig her. Genommen wird die Lage, bei der eines der
+ *              freien Enden der Maus am naechsten kommt.
+ ***********************************************************************/
+void
+ChooseAttachEnd(FixedPoint *mousePoint) {
+    WWFixedAsDWord distance, bestDistance = 0x7fffffff;
+    word endIndex, i, candidateCount, chosenEnd = chosenAttachEnd;
+    FixedPoint  endPoint;
+
+    MakeTrackPiece(&firstDragTrack, currentSystem, currentPiece);
+    candidateCount = firstDragTrack.endCount;
+    for (endIndex = 0; endIndex < candidateCount; endIndex++) {
+        MakeTrackPiece(&firstDragTrack, currentSystem, currentPiece);
+        AttachTrackPiece(&firstDragTrack, endIndex, &hookPoint, &hookDirection);
+        for (i = 0; i < candidateCount; i++) {
+            if (i == endIndex) continue;
+            EndPositionOnSheet(&firstDragTrack, i, &endPoint);
+            distance = VectorLength(endPoint.x - mousePoint->x, endPoint.y - mousePoint->y);
+            if (distance >= bestDistance) continue;
+            bestDistance = distance;
+            chosenEnd = endIndex;
+        }
+    }
+    HookTrackPiece(chosenEnd);
+}
+
+/***********************************************************************
+ *              FlexTrackTo
+ ***********************************************************************
+ * ZWECK:       Flexgleis vom Anschluss hookPoint/hookDirection bis zur Maus.
+ * VORGEHEN:    - Liegt unter der Maus ein anderes offenes Ende, wird es
+ *                mit zwei Boegen knickfrei angeschlossen.
+ *              - Beginnt der Zug frei und endet an einem Gleis, laeuft
+ *                der Bogen von dort zum Anfang zurueck.
+ *              - Ganz frei entsteht eine Gerade.
+ ***********************************************************************/
+static void
+FlexTrackTo(FixedPoint *targetPoint)
+{
+    FixedPoint  direction, startPoint = *targetPoint;
+    WWFixedAsDWord length;
+    word i;
+    byte gauge = trackSystems[currentSystem].gauge;
+
+    dragTrackCount = 0;
+    if (hookEndIndex != OPEN_END_MAX) gauge = openEnds[hookEndIndex].gauge;
+    i = FindOpenEnd(targetPoint, MakeWWFixed(CATCH_POINTS), gauge, hookEndIndex);
+    if (hookEndIndex != OPEN_END_MAX) {
+        if (i != OPEN_END_MAX) {
+            if (MakeJoinTracks(&firstDragTrack, &secondDragTrack, &hookPoint, &hookDirection, &openEnds[i].position, &openEnds[i].direction, gauge)) dragTrackCount = 2;
+        } else if (MakeFlexTrack(&firstDragTrack, &hookPoint, &hookDirection, &startPoint, gauge)) {
+            dragTrackCount = 1;
+        }
+    } else if (i != OPEN_END_MAX) {
+        if (MakeFlexTrack(&firstDragTrack, &openEnds[i].position, &openEnds[i].direction, &hookPoint, gauge)) dragTrackCount = 1;
+    } else if (DirectionAndLength(&hookPoint, &startPoint, &direction, &length)) {
+        SnapDirection(&direction);
+        PointAlong(&startPoint, &hookPoint, &direction, PtFromMm(SnapMm(MmFromPt(length))));
+        if (MakeFlexTrack(&firstDragTrack, &hookPoint, &direction, &startPoint, gauge)) dragTrackCount = 1;
+    }
+    usedEndIndex = 0;
+}
+
+/* Gebaeude: Mitte auf das Fangraster setzen */
+static void
+PlaceSymbol(FixedPoint *centerPoint)
+{
+    symbolPosition = *centerPoint;
+    SnapPoint(&symbolPosition, FALSE);
+}
+
+/***********************************************************************
+ *              ShowDragPreview
+ ***********************************************************************
+ * ZWECK:       Vorschau und Statuszeile fuer die augenblickliche Lage.
+ *              Erzeugt noch keine Objekte.
+ * VORGEHEN:    Jeder Zweig sammelt Striche und baut in textBuffer den Text der
+ *              Statuszeile zusammen. textEnd zeigt dabei immer auf das Ende des
+ *              Textes. Die Woerter stehen in StrWords (gplan.goh).
+ ***********************************************************************/
+static void _near
+ShowDragPreview(void)
+{
+    static const FixedPoint xDirection = { 0x10000, 0 };
+    char  textBuffer[140], *textEnd = textBuffer;
+    FixedPoint   direction, center;
+    WWFixedAsDWord length;
+    word  radiusMm;
+
+    switch (currentTool) {
+        case TOOL_TRACK:
+            GhostTrack(&firstDragTrack);
+            textEnd = AppendPieceDescription(textEnd, currentSystem, currentPiece);
+            textEnd = AppendListField(textEnd, @StrWords, (hookEndIndex != OPEN_END_MAX) ? 0 : 1);
+            break;
+        case TOOL_FLEX:
+            if (!dragTrackCount) break;
+            GhostTrack(&firstDragTrack);
+            radiusMm = firstDragTrack.radiusMm;
+            length = firstDragTrack.pieceId;
+            if (dragTrackCount > 1) {
+                GhostTrack(&secondDragTrack);
+                length += secondDragTrack.pieceId;
+                if (!radiusMm || (secondDragTrack.radiusMm && secondDragTrack.radiusMm < radiusMm)) radiusMm = secondDragTrack.radiusMm;
+            }
+            textEnd = AppendListField(textEnd, @StrWords, 2);      /* "Flexgleis: Laenge " */
+            textEnd = AppendCentimeters(textEnd, length);
+            textEnd = AppendText(textEnd, " cm");
+            if (radiusMm) {
+                textEnd = AppendListField(textEnd, @StrWords, 3);  /* "Radius " */
+                textEnd = AppendNumber(textEnd, radiusMm, 1);
+                textEnd = AppendText(textEnd, " mm");
+                if (radiusMm < minimumRadiusMm) textEnd = AppendListField(textEnd, @StrWords, 4);
+            }
+            if (dragTrackCount > 1) textEnd = AppendListField(textEnd, @StrWords, 5);
+            break;
+        case TOOL_DIMENSION:
+            if (!DirectionAndLength(&dragStart, &dragEnd, &direction, &length)) break;
+            GhostAdd(&dragStart, &dragEnd);
+            textEnd = AppendListField(textEnd, @StrWords, 6);
+            textEnd = AppendCentimeters(textEnd, MmFromPt(length));
+            textEnd = AppendText(textEnd, " cm");
+            break;
+        case TOOL_BOARD:
+            center.x = dragStart.x + (sdword) (dragEnd.x - dragStart.x) / 2;
+            center.y = dragStart.y + (sdword) (dragEnd.y - dragStart.y) / 2;
+            GhostBox(&center, (FixedPoint *) &xDirection, AbsoluteFixed(dragEnd.x - dragStart.x), AbsoluteFixed(dragEnd.y - dragStart.y));
+            textEnd = AppendListField(textEnd, @StrWords, 7);
+            textEnd = AppendCentimeters(textEnd, MmFromPt(AbsoluteFixed(dragEnd.x - dragStart.x)));
+            textEnd = AppendText(textEnd, " x ");
+            textEnd = AppendCentimeters(textEnd, MmFromPt(AbsoluteFixed(dragEnd.y - dragStart.y)));
+            textEnd = AppendText(textEnd, " cm");
+            break;
+        case TOOL_SYMBOL:
+            direction.x = GrQuickCosine(MakeWWFixed(chosenSymbolRotation));
+            direction.y = GrQuickSine(MakeWWFixed(chosenSymbolRotation));
+            GhostBox(&symbolPosition, &direction, PtFromMm(chosenSymbolWidthMm), PtFromMm(chosenSymbolDepthMm));
+            textEnd = AppendListField(textEnd, @StrSyms, chosenSymbolId);
+            textEnd = AppendText(textEnd, "  ");
+            textEnd = AppendCentimeters(textEnd, chosenSymbolWidthMm);
+            textEnd = AppendText(textEnd, " x ");
+            textEnd = AppendCentimeters(textEnd, chosenSymbolDepthMm);
+            textEnd = AppendText(textEnd, " cm");
+            break;
+    }
+    if (textEnd != textBuffer) SetStatusText(textBuffer);
+}
+
+/***********************************************************************
+ *              ToolStart
+ ***********************************************************************
+ * ZWECK:       Maustaste gedrueckt: Zug beginnen.
+ * PARAMETER:   mousePoint   Mauspunkt auf dem Blatt
+ * VORGEHEN:    Offene Gleisenden einmal einsammeln (sie aendern sich
+ *              waehrend des Zugs nicht). Liegt eines unter der Maus, wird
+ *              dort angeschlossen, sonst beginnt das Gleis frei.
+ ***********************************************************************/
+void
+ToolStart(FixedPoint *mousePoint) {
+    CollectOpenEnds();
+    dragStart = dragEnd = *mousePoint;
+    dragTrackCount = 0;
+    hookEndIndex = OPEN_END_MAX;
+    switch (currentTool) {
+        case TOOL_TRACK:
+        case TOOL_FLEX:
+            /* Flexgleis passt sich der Spurweite des Endes an, ein festes
+             * Stueck braucht ein Ende seiner Spurweite */
+            if (planOptions & OPTION_SNAP)
+                hookEndIndex = FindOpenEnd(mousePoint, MakeWWFixed(CATCH_POINTS),
+                                  (currentTool == TOOL_FLEX) ? ANY_GAUGE : trackSystems[currentSystem].gauge, OPEN_END_MAX);
+            if (hookEndIndex != OPEN_END_MAX) {
+                hookPoint = openEnds[hookEndIndex].position;
+                hookDirection = openEnds[hookEndIndex].direction;
+            } else {
+                hookPoint = *mousePoint;
+                SnapPoint(&hookPoint, FALSE);
+                hookDirection = freeTrackDirection;
+            }
+            if (currentTool == TOOL_TRACK) HookTrackPiece(chosenAttachEnd);
+            break;
+        case TOOL_DIMENSION:
+            SnapPoint(&dragStart, TRUE);
+            dragEnd = dragStart;
+            break;
+        case TOOL_BOARD:
+            SnapPoint(&dragStart, FALSE);
+            dragEnd = dragStart;
+            break;
+        case TOOL_SYMBOL:
+            PlaceSymbol(mousePoint);
+            break;
+    }
+    ShowDragPreview();
+    GhostShow();
+}
+
+/***********************************************************************
+ *              ToolMove
+ ***********************************************************************
+ * ZWECK:       Maus bei gedrueckter Taste bewegt: Lage neu bestimmen und
+ *              die Vorschau erneuern.
+ * PARAMETER:   mousePoint   Mauspunkt auf dem Blatt
+ ***********************************************************************/
+void
+ToolMove(FixedPoint *mousePoint) {
+    FixedPoint snappedPoint = *mousePoint, direction;
+    WWFixedAsDWord length;
+
+    switch (currentTool) {
+        case TOOL_TRACK:
+            /* erst ab 6 Punkt Weg zaehlt die Mausrichtung, damit ein
+             * einfacher Klick die eingestellte Lage behaelt */
+            if (VectorLength(snappedPoint.x - hookPoint.x, snappedPoint.y - hookPoint.y) < MakeWWFixed(6)) return;
+            if (hookEndIndex != OPEN_END_MAX) {
+                ChooseAttachEnd(&snappedPoint);
+            } else {
+                if (!DirectionAndLength(&hookPoint, &snappedPoint, &direction, &length)) return;
+                SnapDirection(&direction);
+                hookDirection = freeTrackDirection = direction;
+                HookTrackPiece(chosenAttachEnd);
+            }
+            break;
+        case TOOL_FLEX:
+            FlexTrackTo(&snappedPoint);
+            break;
+        case TOOL_DIMENSION:
+            SnapPoint(&snappedPoint, TRUE);
+            /* fast waagrecht oder senkrecht: genau gerade ziehen */
+            if (AbsoluteFixed(snappedPoint.y - dragStart.y) < MakeWWFixed(3)) snappedPoint.y = dragStart.y;
+            if (AbsoluteFixed(snappedPoint.x - dragStart.x) < MakeWWFixed(3)) snappedPoint.x = dragStart.x;
+            break;
+        case TOOL_BOARD:
+            SnapPoint(&snappedPoint, FALSE);
+            break;
+        case TOOL_SYMBOL:
+            PlaceSymbol(&snappedPoint);
+            break;
+    }
+    /* nur neu zeichnen, wenn sich etwas bewegt hat */
+    if ((currentTool == TOOL_DIMENSION || currentTool == TOOL_BOARD) && snappedPoint.x == dragEnd.x && snappedPoint.y == dragEnd.y) return;
+    dragEnd = snappedPoint;
+    GhostHide();
+    ShowDragPreview();
+    GhostShow();
+}
+
+/***********************************************************************
+ *              AddBoardObject
+ ***********************************************************************
+ * ZWECK:       Anlagenplatte anlegen: ein helles Rechteck, ganz hinten auf
+ *              dem Blatt. L- und U-Formen entstehen aus mehreren Platten.
+ * PARAMETER:   firstCorner, secondCorner   gegenueberliegende Ecken
+ ***********************************************************************/
+void
+AddBoardObject(FixedPoint *firstCorner, FixedPoint *secondCorner) {
+    static const FixedPoint xDirection = { 0x10000, 0 };
+    FixedPoint  center;
+    optr object;
+
+    if (AbsoluteFixed(secondCorner->x - firstCorner->x) < MakeWWFixed(4) || AbsoluteFixed(secondCorner->y - firstCorner->y) < MakeWWFixed(4)) return;
+    center.x = firstCorner->x + (sdword) (secondCorner->x - firstCorner->x) / 2;
+    center.y = firstCorner->y + (sdword) (secondCorner->y - firstCorner->y) / 2;
+    UndoBegin(@UndoBoard);
+    MakeBegin();
+    Deselect();
+    object = NewShape((ClassStruct *) &RectClass, &center, AbsoluteFixed(secondCorner->x - firstCorner->x), AbsoluteFixed(secondCorner->y - firstCorner->y), (FixedPoint *) &xDirection);
+    SetStyle(object, COLOR_STONE, COLOR_BLACK_PLAN, 0x8000, LE_BUTTCAP, MARK_BOARD, 0);
+    AddShape(object);
+    MakeEnd();
+    LowerSelectedToBack();
+    UndoEnd();
+    Deselect();
+    RefreshSheet();
+}
+
+/***********************************************************************
+ *              FinishDrag
+ ***********************************************************************
+ * ZWECK:       Objekte des Zugs erzeugen. Danach ist nichts markiert,
+ *              damit man gleich weiterbauen kann und die Griffe nicht
+ *              ueber den Gleisen liegen.
+ * VORGEHEN:    UndoBegin/MakeBegin ... MakeEnd/UndoEnd fasst alles zu
+ *              einem Schritt fuer "Rueckgaengig" zusammen (gobj.goh).
+ ***********************************************************************/
+void
+FinishDrag(void) {
+    WWFixedAsDWord length;
+    FixedPoint   direction;
+
+    GhostHide();
+    switch (currentTool) {
+        case TOOL_TRACK:
+            chosenAttachEnd = usedEndIndex;                    /* naechstes Stueck genauso */
+            if (firstDragTrack.kind == KIND_CURVE) curveAttachEnd = chosenAttachEnd;
+            ShowTrackPiece();
+            PlaceDragTracksUndoable();
+            return;
+        case TOOL_FLEX:
+            if (!dragTrackCount) break;
+            PlaceDragTracksUndoable();
+            return;                             /* Radius bleibt stehen */
+        case TOOL_BOARD:
+            AddBoardObject(&dragStart, &dragEnd);
+            return;
+        case TOOL_DIMENSION:
+            if (!DirectionAndLength(&dragStart, &dragEnd, &direction, &length)) break;
+            UndoBegin(@UndoDim);
+            MakeBegin();
+            AddDimension(&dragStart, &dragEnd);
+            MakeEnd();
+            UndoEnd();
+            return;
+        case TOOL_SYMBOL:
+            direction.x = GrQuickCosine(MakeWWFixed(chosenSymbolRotation));
+            direction.y = GrQuickSine(MakeWWFixed(chosenSymbolRotation));
+            RenormalizeDirection(&direction);
+            UndoBegin(@UndoSymbol);
+            MakeBegin();
+            InsertSymbol(chosenSymbolId, &symbolPosition, &direction, chosenSymbolWidthMm, chosenSymbolDepthMm);
+            MakeEnd();
+            UndoEnd();
+            return;
+    }
+    ShowToolHint();
+}
+
+/* Maustaste losgelassen: Objekte erzeugen, Markierung aufheben */
+void
+ToolEnd(void) {
+    FinishDrag();
+    Deselect();
+}
+
+/***********************************************************************
+ *              Maus im Zeichenblatt
+ ***********************************************************************
+ * Ist ein Werkzeug der Leiste "Anlage" gewaehlt, bleibt die Maus bei uns; sonst
+ * bekommt sie die GrObj-Bibliothek wie in GeoDraw (@callsuper).
+ * "LARGE" heissen die Nachrichten, weil ihre Koordinaten 32 Bit haben.
+ ***********************************************************************/
+/* Mauskoordinaten (32 Bit ganz + 16 Bit Bruch) in unser 16.16 wandeln */
+static void _near
+MousePoint(LargeMouseData *mouseData, FixedPoint *pointOut)
+{
+    pointOut->x = ((dword) mouseData->LMD_location.PDF_x.DWF_int << 16) | mouseData->LMD_location.PDF_x.DWF_frac;
+    pointOut->y = ((dword) mouseData->LMD_location.PDF_y.DWF_int << 16) | mouseData->LMD_location.PDF_y.DWF_frac;
+}
+
+/* linke Maustaste gedrueckt */
+/* pself/oself/message gehoeren zur Methoden-Signatur,
+ * nicht jeder Koerper braucht alle (W303). */
+#pragma disable_message(303)
+/* Methoden-Koerper zu MSG_META_LARGE_START_SELECT (GBodyClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+Boolean
+ToolMetaLargeStartSelect(GBodyInstance *pself, optr oself, word message, MouseReturnParams *retVal, LargeMouseData *largeMouseDataStruct)
+{
+
+    FixedPoint mousePoint;
+
+    if (currentTool == TOOL_NONE) return FALSE;   /* Wrapper ruft @callsuper() */
+    MousePoint(largeMouseDataStruct, &mousePoint);
+    /* ein Klick macht dieses Blatt zum aktiven, mit seinem Massstab */
+    activeBody = oself;
+    activeScale = pself->GBI_scale;
+    @call oself::MSG_VIS_GRAB_LARGE_MOUSE();     /* Maus auch ausserhalb melden */
+    @call oself::MSG_GB_GRAB_TARGET_FOCUS();
+    mouseDragging = TRUE;
+    ToolStart(&mousePoint);
+    retVal->flags = MRF_PROCESSED;
+    return TRUE;
+}
+
+
+/* Maus bewegt */
+/* Methoden-Koerper zu MSG_META_LARGE_PTR (GBodyClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+Boolean
+ToolMetaLargePtr(GBodyInstance *pself, optr oself, word message, MouseReturnParams *retVal, LargeMouseData *largeMouseDataStruct)
+{
+
+    FixedPoint mousePoint;
+
+    if (currentTool == TOOL_NONE) return FALSE;   /* Wrapper ruft @callsuper() */
+    if (mouseDragging) {
+        MousePoint(largeMouseDataStruct, &mousePoint);
+        ToolMove(&mousePoint);
+    }
+    retVal->flags = MRF_PROCESSED | MRF_CLEAR_POINTER_IMAGE;
+    return TRUE;
+}
+
+
+/* GEOS meldet den Beginn des Ziehens extra; fuer uns ohne Bedeutung */
+/* Methoden-Koerper zu MSG_META_LARGE_DRAG_SELECT (GBodyClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+Boolean
+ToolMetaLargeDragSelect(GBodyInstance *pself, optr oself, word message, MouseReturnParams *retVal, LargeMouseData *largeMouseDataStruct)
+{
+
+    if (currentTool == TOOL_NONE) return FALSE;   /* Wrapper ruft @callsuper() */
+    retVal->flags = MRF_PROCESSED;
+    return TRUE;
+}
+
+
+/* linke Maustaste losgelassen */
+/* Methoden-Koerper zu MSG_META_LARGE_END_SELECT (GBodyClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+Boolean
+ToolMetaLargeEndSelect(GBodyInstance *pself, optr oself, word message, MouseReturnParams *retVal, LargeMouseData *largeMouseDataStruct)
+{
+
+    if (currentTool == TOOL_NONE) return FALSE;   /* Wrapper ruft @callsuper() */
+    if (mouseDragging) {
+        mouseDragging = FALSE;
+        @call oself::MSG_VIS_RELEASE_MOUSE();
+        ToolEnd();
+    }
+    retVal->flags = MRF_PROCESSED;
+    return TRUE;
+}
+
+
+/***********************************************************************
+ *              Werkzeug wechseln
+ ***********************************************************************
+ * ZWECK:       Werkzeug der Leiste "Anlage" einschalten (TOOL_NONE = aus). Leiste und
+ *              Menue zeigen dann dasselbe Werkzeug; GeoDraw steht solange
+ *              auf dem Zeiger.
+ * PARAMETER:   newTool   TOOL_...
+ * HINWEIS:     MSG_GH_SET_CURRENT_TOOL kommt auch, wenn der Benutzer ein
+ *              GeoDraw-Werkzeug waehlt, und schaltet dann unseres aus
+ *              (letzte Methode in dieser Datei). toolSwitching verhindert, dass
+ *              wir uns hier auf diese Weise selbst ausschalten.
+ ***********************************************************************/
+void
+SetTool(word newTool) {
+    if (mouseDragging) {                             /* Zug abbrechen */
+        GhostHide();
+        mouseDragging = FALSE;
+        if (activeBody) @call activeBody::MSG_VIS_RELEASE_MOUSE();
+    }
+    currentTool = newTool;
+    if (newTool != TOOL_NONE) {
+        toolSwitching = TRUE;                        /* GHeadClass soll schweigen */
+        @call GDHead::MSG_GH_SET_CURRENT_TOOL((ClassStruct *) &PointerClass, 0);
+        toolSwitching = FALSE;
+        @send GPToolList2::MSG_GEN_ITEM_GROUP_SET_SINGLE_SELECTION(newTool, FALSE);
+    } else {
+        @send GPToolList2::MSG_GEN_ITEM_GROUP_SET_NONE_SELECTED(FALSE);
+    }
+    /* Leiste von GeoDraw: Zeiger oder "keins", siehe unten */
+    @call GDHead::MSG_GH_SEND_NOTIFY_CURRENT_TOOL();
+    /* Knoepfe der Leisten: jede Gruppe schaltet ihren ein oder aus */
+    @send GPTrackControl::MSG_GPC_SHOW_TOOL(newTool);
+    @send GPFlexControl::MSG_GPC_SHOW_TOOL(newTool);
+    @send GPBoardControl::MSG_GPC_SHOW_TOOL(newTool);
+    @send GPSymbolControl::MSG_GPC_SHOW_TOOL(newTool);
+    @send GPDimControl::MSG_GPC_SHOW_TOOL(newTool);
+    ShowToolHint();
+}
+
+/* Esc bricht ab und schaltet auf den GeoDraw-Zeiger zurueck */
+/* Methoden-Koerper zu MSG_META_KBD_CHAR (GBodyClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+Boolean
+ToolMetaKbdChar(GBodyInstance *pself, optr oself, word message, word character, word flags)
+{
+
+    if (currentTool != TOOL_NONE && (flags & CF_FIRST_PRESS) && (character & 0xff) == VC_ESCAPE) {
+        SetTool(TOOL_NONE);
+        return FALSE;
+    }
+    return TRUE;   /* Wrapper ruft @callsuper() */
+}
+
+
+/* Der Benutzer waehlt ein GeoDraw-Werkzeug: unseres ausschalten */
+/* Methoden-Koerper zu MSG_GH_SET_CURRENT_TOOL (GHeadClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+void
+ToolSetCurrentTool(GHeadInstance *pself, optr oself, word message)
+{
+
+    
+    if (!toolSwitching && currentTool != TOOL_NONE) SetTool(TOOL_NONE);
+}
+
+
+/***********************************************************************
+ *              MSG_GH_SEND_NOTIFY_CURRENT_TOOL
+ ***********************************************************************
+ * ZWECK:       Der Werkzeugleiste von GeoDraw melden, was gewaehlt ist.
+ * VORGEHEN:    Solange ein Werkzeug der Leiste "Anlage" aktiv ist, wird "keins"
+ *              gemeldet (Klasse -1). Sonst zeigte GeoDraw seinen Zeiger als
+ *              gewaehlt an, und ein Klick darauf bliebe ohne Wirkung, weil
+ *              eine Auswahlliste nur Aenderungen meldet.
+ ***********************************************************************/
+/* Methoden-Koerper zu MSG_GH_SEND_NOTIFY_CURRENT_TOOL (GHeadClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+Boolean
+ToolSendNotifyCurrentTool(GHeadInstance *pself, optr oself, word message)
+{
+
+    GrObjNotifyCurrentTool *notifyData;
+    MemHandle   notifyHandle;
+    EventHandle eventHandle;
+
+    if (currentTool == TOOL_NONE) return FALSE;   /* Wrapper ruft @callsuper() */
+    notifyHandle = MemAlloc(sizeof(GrObjNotifyCurrentTool), HF_SHARABLE | HF_SWAPABLE, HAF_NO_ERR);
+    notifyData = MemLock(notifyHandle);
+    notifyData->GONCT_toolClass = (ClassStruct *) 0xffffffffL;
+    notifyData->GONCT_specInitData = 0;
+    MemUnlock(notifyHandle);
+    MemInitRefCount(notifyHandle, 1);
+    eventHandle = @record null::MSG_META_NOTIFY_WITH_DATA_BLOCK(MANUFACTURER_ID_GEOWORKS,
+                                GWNT_GROBJ_CURRENT_TOOL_CHANGE, notifyHandle);
+    @call application::MSG_META_GCN_LIST_SEND(GCNLSF_SET_STATUS, eventHandle, notifyHandle,
+                                GAGCNLT_APP_TARGET_NOTIFY_GROBJ_CURRENT_TOOL_CHANGE,
+                                MANUFACTURER_ID_GEOWORKS);
+    return FALSE;
+}
+
+
+#pragma code_seg()

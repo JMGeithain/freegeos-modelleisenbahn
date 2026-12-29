@@ -1,0 +1,540 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Modelleisenbahn 1.1.2 fuer FreeGEOS
+ *  DATEI:     gdoc.goc  -  Dokument: anlegen, oeffnen, schliessen,
+ *                          Lineale, Blattgroesse, Drucken
+ *
+ *  Entspricht Document/documentDocument.asm, documentUtils.asm und
+ *  documentPrint.asm von GeoDraw, hier in GOC.
+ *
+ *  Zu einem offenen Dokument gehoeren drei Bloecke:
+ *    DocTempUI   (verdoppelt) Dokumentobjekt und Lineal-Inhalte
+ *    DispTempUI  (verdoppelt) Fenster mit den Ansichten, im UI-Thread
+ *    BodyTempUI  (in der Datei) Zeichenblatt, Attribute, Lineale
+ *
+ *  SPDX-License-Identifier: Apache-2.0
+ *  2026 (c) Johannes Moeller, Syhra
+ *
+ ***********************************************************************/
+
+@include <stdapp.goh>
+@include <spool.goh>
+@include <grobj.goh>
+@include <ruler.goh>
+@include <impex.goh>
+@include <spell.goh>
+@include <Objects/splineC.goh>
+@include <Objects/bitmapC.goh>
+@include <Objects/colorC.goh>
+@include <Objects/styles.goh>
+@include <Objects/vTextC.goh>
+@include <Objects/Text/tCtrlC.goh>
+@include <Objects/gViewCC.goh>
+@include <Objects/gEditCC.goh>
+@include <Objects/gToolCC.goh>
+@include <Objects/gDCtrlC.goh>
+#include <vm.h>
+#include <chunkarr.h>
+#include <token.h>
+#include <uDialog.h>
+#include <input.h>
+#include <char.h>
+#include <initfile.h>
+#include <Ansi/string.h>
+
+@include "gtypes.goh"
+@include "gclasses.goh"
+@include "gstate.goh"
+@include "gmath.goh"
+@include "gtrack.goh"
+@include "gsym.goh"
+@include "gobj.goh"
+@include "gliste.goh"
+@include "gtool.goh"
+@include "gcmd.goh"
+@include "gctrl.goh"
+@include "gdoc.goh"
+
+/* Objekte und Texte aus dem Hauptmodul (mobahn.goc, gplan.goh) */
+@extern object GBodyTemplate;
+@extern object GCornerView;
+@extern object GDHead;
+@extern object GDPageSizeControl;
+@extern object GGoamTemplate;
+@extern object GHorizContent;
+@extern object GHorizRuler;
+@extern object GHorizView;
+@extern object GMainView;
+@extern object GVertContent;
+@extern object GVertRuler;
+@extern object GVertView;
+
+
+#pragma code_seg("DocCode")
+
+/***********************************************************************
+ *              ReadMapBlock / WriteMapBlock
+ ***********************************************************************
+ * ZWECK:       Kopfblock der Dokumentdatei lesen bzw. schreiben.
+ * PARAMETER:   documentFile  Dokumentdatei
+ *              mapBlockOut     Kopie des Kopfblocks
+ ***********************************************************************/
+static void _near
+ReadMapBlock(VMFileHandle documentFile, GMapBlock *mapBlockOut)
+{
+    MemHandle mapBlockHandle;
+    GMapBlock *lockedMapBlock = VMLock(documentFile, VMGetMapBlock(documentFile), &mapBlockHandle);
+
+    *mapBlockOut = *lockedMapBlock;
+    VMUnlock(mapBlockHandle);
+}
+
+static void _near
+WriteMapBlock(VMFileHandle documentFile, GMapBlock *mapBlockIn)
+{
+    MemHandle mapBlockHandle;
+    GMapBlock *lockedMapBlock = VMLock(documentFile, VMGetMapBlock(documentFile), &mapBlockHandle);
+
+    *lockedMapBlock = *mapBlockIn;
+    VMDirty(mapBlockHandle);
+    VMUnlock(mapBlockHandle);
+}
+
+/***********************************************************************
+ *              DocumentObject
+ ***********************************************************************
+ * ZWECK:       Adresse eines Objekts aus dem Block BodyTempUI in der
+ *              Dokumentdatei (Zeichenblatt, Attributverwalter, Lineal).
+ * PARAMETER:   documentFile   Dokumentdatei
+ *              templateObject  dasselbe Objekt in der Vorlage, z.B. @GBodyTemplate
+ ***********************************************************************/
+static optr _near
+DocumentObject(VMFileHandle documentFile, optr templateObject)
+{
+    GMapBlock mapBlock;
+
+    ReadMapBlock(documentFile, &mapBlock);
+    return ConstructOptr(VMVMBlockToMemBlock(documentFile, mapBlock.GMB_body),
+                         OptrToChunk(templateObject));
+}
+
+/***********************************************************************
+ *              ApplySheetBounds
+ ***********************************************************************
+ * ZWECK:       Blattgroesse aus dem Kopfblock an das Zeichenblatt und an
+ *              die Ansicht melden.
+ * PARAMETER:   documentFile     Dokumentdatei
+ *              displayHandle  Block des Fensters, NullHandle = nur das Blatt
+ *              isBody     TRUE: auch das Zeichenblatt aendern
+ ***********************************************************************/
+static void _near
+ApplySheetBounds(VMFileHandle documentFile, MemHandle displayHandle, Boolean isBody)
+{
+    GMapBlock mapBlock;
+    RectDWord sheetRect;
+    optr object;
+
+    ReadMapBlock(documentFile, &mapBlock);
+    sheetRect.RD_left = sheetRect.RD_top = 0;
+    sheetRect.RD_right = mapBlock.GMB_width;
+    sheetRect.RD_bottom = mapBlock.GMB_height;
+    if (isBody) {
+        object = DocumentObject(documentFile, @GBodyTemplate);
+        @call object::MSG_GB_SET_BOUNDS(&sheetRect);
+    }
+    if (displayHandle) {
+        object = ConstructOptr(displayHandle, OptrToChunk(@GMainView));
+        @call object::MSG_GEN_VIEW_SET_DOC_BOUNDS(sheetRect.RD_bottom, sheetRect.RD_right,
+                                             sheetRect.RD_top, sheetRect.RD_left);
+    }
+}
+
+/* Blattgroesse dieses Dokuments im Dialog "Blattgroesse" anzeigen */
+static void _near
+UpdatePageControl(VMFileHandle documentFile)
+{
+    GMapBlock mapBlock;
+    PageSizeReport pageSizeReport;
+
+    ReadMapBlock(documentFile, &mapBlock);
+    pageSizeReport.PSR_width = mapBlock.GMB_width;
+    pageSizeReport.PSR_height = mapBlock.GMB_height;
+    pageSizeReport.PSR_layout = mapBlock.GMB_layout;
+    pageSizeReport.PSR_margins = mapBlock.GMB_margins;
+    @call GDPageSizeControl::MSG_PZC_SET_PAGE_SIZE(&pageSizeReport);
+}
+
+/***********************************************************************
+ *              MSG_GEN_DOCUMENT_INITIALIZE_DOCUMENT_FILE
+ ***********************************************************************
+ * ZWECK:       Neue Dokumentdatei fuellen: Kopfblock anlegen (DIN A4
+ *              quer), Vorlage des Zeichenblatts in die Datei kopieren und
+ *              die Attributtabellen anlegen.
+ * RUECKGABE:   TRUE bei einem Fehler
+ ***********************************************************************/
+/* pself/oself/message gehoeren zur Methoden-Signatur,
+ * nicht jeder Koerper braucht alle (W303). */
+#pragma disable_message(303)
+/* Methoden-Koerper zu MSG_GEN_DOCUMENT_INITIALIZE_DOCUMENT_FILE (GDocumentClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+Boolean
+DocGenDocumentInitializeDocumentFile(GDocumentInstance *pself, optr oself, word message)
+{
+
+    VMFileHandle  documentFile;
+    MemHandle     duplicateHandle;
+    GMapBlock     mapBlock;
+
+    
+    pself = (GDocumentInstance *) ObjDerefGen(oself);
+    documentFile = pself->GDI_fileHandle;
+
+    /* Block mit Zeichenblatt und Linealen in die Datei haengen. Der
+     * Handle muss gleich bleiben, solange die Datei offen ist, sonst
+     * gingen Nachrichten an die Objekte ins Leere. */
+    duplicateHandle = ObjDuplicateResource(OptrToHandle(@GBodyTemplate), 0, 0);
+    mapBlock.GMB_body = VMAttach(documentFile, 0, duplicateHandle);
+    VMPreserveBlocksHandle(documentFile, mapBlock.GMB_body);
+
+    mapBlock.GMB_width = DEFAULT_WIDTH;
+    mapBlock.GMB_height = DEFAULT_HEIGHT;
+    mapBlock.GMB_layout.PL_paper = (PO_LANDSCAPE * PLP_ORIENTATION) | PT_PAPER;
+    mapBlock.GMB_margins.PCMP_left = mapBlock.GMB_margins.PCMP_top =
+        mapBlock.GMB_margins.PCMP_right = mapBlock.GMB_margins.PCMP_bottom = DEFAULT_MARGIN;
+    VMSetMapBlock(documentFile, VMAlloc(documentFile, sizeof(GMapBlock), 0));
+    WriteMapBlock(documentFile, &mapBlock);
+
+    ApplySheetBounds(documentFile, NullHandle, TRUE);
+    @call ConstructOptr(duplicateHandle, OptrToChunk(@GGoamTemplate))::MSG_GOAM_CREATE_ALL_ARRAYS();
+    /* neue Rechtecke, Ellipsen usw. weiss statt schwarz gefuellt */
+    @call ConstructOptr(duplicateHandle, OptrToChunk(@GGoamTemplate))::MSG_GO_SET_AREA_COLOR(255, 255, 255);
+    /* ein neuer Gleisplan beginnt mit der zuletzt gewaehlten Spurweite */
+    ObjLockObjBlock(duplicateHandle);
+    ((GBodyInstance *) ObjDerefVis(ConstructOptr(duplicateHandle, OptrToChunk(@GBodyTemplate))))->GBI_system = currentSystem;
+    ObjMarkDirty(ConstructOptr(duplicateHandle, OptrToChunk(@GBodyTemplate)));
+    MemUnlock(duplicateHandle);
+    UpdatePageControl(documentFile);
+    return FALSE;
+}
+
+
+/***********************************************************************
+ *              MSG_GEN_DOCUMENT_ATTACH_UI_TO_DOCUMENT
+ ***********************************************************************
+ * ZWECK:       Dokument ist offen, sein Fenster steht: Lineale und
+ *              Zeichenblatt einhaengen.
+ ***********************************************************************/
+/* Methoden-Koerper zu MSG_GEN_DOCUMENT_ATTACH_UI_TO_DOCUMENT (GDocumentClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+void
+DocGenDocumentAttachUiToDocumentBefore(GDocumentInstance *pself, optr oself, word message)
+{
+
+    VisContentInstance *viewInstance;
+
+    /* 32-Bit-Koordinaten; das Dokument ordnet seine Kinder selbst */
+    ObjInitializePart(oself, word_offsetof(VisBase, Vis_offset));
+    viewInstance = ObjDerefVis(oself);
+    viewInstance->VCNI_attrs |= VCNA_LARGE_DOCUMENT_MODEL |
+                         VCNA_WINDOW_COORDINATE_MOUSE_EVENTS;
+    viewInstance->VI_attrs &= ~VA_MANAGED;
+    viewInstance->VI_optFlags &= ~(VOF_GEOMETRY_INVALID | VOF_GEO_UPDATE_PATH);
+    viewInstance->VCI_geoAttrs |= VCGA_CUSTOM_MANAGE_CHILDREN;
+
+    }
+/* Methoden-Koerper zu MSG_GEN_DOCUMENT_ATTACH_UI_TO_DOCUMENT (GDocumentClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+void
+DocGenDocumentAttachUiToDocumentAfter(GDocumentInstance *pself, optr oself, word message)
+{
+    VMFileHandle documentFile;
+    MemHandle    displayHandle, documentHandle;
+    optr         bodyObject, object;
+
+    pself = (GDocumentInstance *) ObjDerefGen(oself);
+    documentFile = pself->GDI_fileHandle;
+    displayHandle = pself->GDI_display;
+    documentHandle = OptrToHandle(oself);
+    ApplySheetBounds(documentFile, displayHandle, FALSE);
+
+    /* Lineal-Inhalte an die Lineal-Ansichten, Lineale an die Inhalte */
+    object = ConstructOptr(displayHandle, OptrToChunk(@GHorizView));
+    @send object::MSG_GEN_VIEW_SET_CONTENT(ConstructOptr(documentHandle, OptrToChunk(@GHorizContent)));
+    object = ConstructOptr(displayHandle, OptrToChunk(@GVertView));
+    @send object::MSG_GEN_VIEW_SET_CONTENT(ConstructOptr(documentHandle, OptrToChunk(@GVertContent)));
+    object = ConstructOptr(documentHandle, OptrToChunk(@GVertContent));
+    @call object::MSG_VIS_ADD_CHILD(DocumentObject(documentFile, @GVertRuler), CCO_FIRST);
+    object = ConstructOptr(documentHandle, OptrToChunk(@GHorizContent));
+    @call object::MSG_VIS_ADD_CHILD(DocumentObject(documentFile, @GHorizRuler), CCO_FIRST);
+
+    /* Zeichenblatt als erstes Kind; nicht als geaendert vermerken, sonst
+     * gaelte das Dokument schon beim Oeffnen als veraendert */
+    bodyObject = DocumentObject(documentFile, @GBodyTemplate);
+    @call oself::MSG_VIS_ADD_NON_DISCARDABLE_VM_CHILD(bodyObject, CCO_FIRST);
+    @call bodyObject::MSG_GB_ATTACH_UI(@GDHead);
+}
+
+
+/***********************************************************************
+ *              MSG_GEN_DOCUMENT_DETACH_UI_FROM_DOCUMENT
+ ***********************************************************************
+ * ZWECK:       Dokument wird geschlossen: alles in umgekehrter Reihenfolge
+ *              wieder aushaengen.
+ ***********************************************************************/
+/* Methoden-Koerper zu MSG_GEN_DOCUMENT_DETACH_UI_FROM_DOCUMENT (GDocumentClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+void
+DocGenDocumentDetachUiFromDocument(GDocumentInstance *pself, optr oself, word message)
+{
+
+    VMFileHandle documentFile = pself->GDI_fileHandle;
+    MemHandle    displayHandle = pself->GDI_display;
+    optr         bodyObject, object;
+
+    bodyObject = DocumentObject(documentFile, @GBodyTemplate);
+    if (activeBody == bodyObject) {
+        activeBody = NullOptr;
+        haveLastEnd = FALSE;
+    }
+    @call bodyObject::MSG_GB_DETACH_UI();
+    @call bodyObject::MSG_VIS_REMOVE_NON_DISCARDABLE(VUM_MANUAL);
+
+    object = ConstructOptr(displayHandle, OptrToChunk(@GHorizView));
+    @send object::MSG_GEN_VIEW_SET_CONTENT(NullOptr);
+    object = ConstructOptr(displayHandle, OptrToChunk(@GVertView));
+    @send object::MSG_GEN_VIEW_SET_CONTENT(NullOptr);
+    object = DocumentObject(documentFile, @GVertRuler);
+    @call object::MSG_VIS_REMOVE(VUM_MANUAL);
+    object = DocumentObject(documentFile, @GHorizRuler);
+    @call object::MSG_VIS_REMOVE(VUM_MANUAL);
+
+    
+}
+
+
+/***********************************************************************
+ *              MSG_VIS_DRAW
+ ***********************************************************************
+ * ZWECK:       Am Bildschirm Gitter, Hilfslinien und Seitenrand unter den
+ *              Gleisplan zeichnen; beim Drucken nur den Gleisplan.
+ ***********************************************************************/
+/* Methoden-Koerper zu MSG_VIS_DRAW (GDocumentClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+void
+DocVisDraw(GDocumentInstance *pself, optr oself, word message, DrawFlags drawFlags, GStateHandle gstate)
+{
+
+    GenDocumentInstance *documentInstance;
+    VMFileHandle documentFile;
+    GMapBlock    mapBlock;
+    RectDWord    boundsRect;
+    optr         rulerObject;
+
+    if (!(drawFlags & DF_PRINT)) {
+        documentInstance = ObjDerefGen(oself);
+        documentFile = documentInstance->GDI_fileHandle;
+        rulerObject = DocumentObject(documentFile, @GHorizRuler);
+        GrSetLineWidth(gstate, 0);
+        GrSetLineColor(gstate, CF_INDEX, C_BLACK, 0, 0);
+        GrSetLineMaskSys(gstate, SDM_50 | SDM_INVERSE);
+        @call rulerObject::MSG_VIS_RULER_DRAW_GRID(gstate);
+        GrSetLineColor(gstate, CF_INDEX, C_LIGHT_RED, 0, 0);
+        @call rulerObject::MSG_VIS_RULER_DRAW_GUIDES(gstate);
+
+        ReadMapBlock(documentFile, &mapBlock);
+        boundsRect.RD_left = mapBlock.GMB_margins.PCMP_left;
+        boundsRect.RD_top = mapBlock.GMB_margins.PCMP_top;
+        boundsRect.RD_right = mapBlock.GMB_width - mapBlock.GMB_margins.PCMP_right;
+        boundsRect.RD_bottom = mapBlock.GMB_height - mapBlock.GMB_margins.PCMP_bottom;
+        GrSetLineColor(gstate, CF_INDEX, C_BLACK, 0, 0);
+        GrObjDraw32BitRect(&boundsRect, gstate);
+        GrSetLineMaskSys(gstate, SDM_100);
+    }
+    
+}
+
+
+/***********************************************************************
+ *              MSG_META_GAINED_TARGET_EXCL
+ ***********************************************************************
+ * ZWECK:       Dieses Dokument wird das aktive: Lineal, Blattgroesse und
+ *              die Anzeige im Menue Anlage darauf einstellen.
+ ***********************************************************************/
+/* Methoden-Koerper zu MSG_META_GAINED_TARGET_EXCL (GDocumentClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+void
+DocMetaGainedTargetExcl(GDocumentInstance *pself, optr oself, word message)
+{
+
+    VMFileHandle documentFile;
+    optr object;
+
+    
+    pself = (GDocumentInstance *) ObjDerefGen(oself);
+    documentFile = pself->GDI_fileHandle;
+    object = DocumentObject(documentFile, @GHorizRuler);
+    @call object::MSG_VIS_RULER_GAINED_SELECTION(oself);
+    UpdatePageControl(documentFile);
+
+    activeBody = DocumentObject(documentFile, @GBodyTemplate);
+    haveLastEnd = FALSE;
+    @send process::MSG_GP_SYNC_UI();
+}
+
+
+/* ein anderes Dokument oder Fenster wird aktiv: Lineal abmelden */
+/* Methoden-Koerper zu MSG_META_LOST_TARGET_EXCL (GDocumentClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+void
+DocMetaLostTargetExcl(GDocumentInstance *pself, optr oself, word message)
+{
+
+    optr object = DocumentObject(pself->GDI_fileHandle, @GHorizRuler);
+
+    @call object::MSG_VIS_RULER_LOST_SELECTION();
+    
+}
+
+
+/***********************************************************************
+ *              MSG_META_SEND_CLASSED_EVENT
+ ***********************************************************************
+ * ZWECK:       Befehle der Steuerungen verteilen: was fuer den Werkzeug-
+ *              kopf oder das Lineal bestimmt ist, geht direkt dorthin,
+ *              alles andere wie ueblich an das Zeichenblatt.
+ ***********************************************************************/
+/* Methoden-Koerper zu MSG_META_SEND_CLASSED_EVENT (GDocumentClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+Boolean
+DocMetaSendClassedEvent(GDocumentInstance *pself, optr oself, word message, EventHandle event, TravelOption whereTo)
+{
+
+    optr objectClass, object;
+
+    ObjGetMessageInfo(event, &objectClass);
+    if (objectClass == (optr)&GrObjHeadClass) {
+        @send GDHead::MSG_META_SEND_CLASSED_EVENT(event, whereTo);
+    } else if (objectClass == (optr)&VisRulerClass) {
+        object = DocumentObject(pself->GDI_fileHandle, @GHorizRuler);
+        @send object::MSG_META_SEND_CLASSED_EVENT(event, whereTo);
+    } else {
+        return TRUE;   /* Wrapper ruft @callsuper() */
+    }
+    return FALSE;
+}
+
+
+/***********************************************************************
+ *              MSG_PRINT_REPORT_PAGE_SIZE
+ ***********************************************************************
+ * ZWECK:       Der Benutzer hat im Dialog "Blattgroesse" ein anderes
+ *              Format gewaehlt.
+ ***********************************************************************/
+/* Methoden-Koerper zu MSG_PRINT_REPORT_PAGE_SIZE (GDocumentClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+void
+DocPrintReportPageSize(GDocumentInstance *pself, optr oself, word message, PageSizeReport *psr)
+{
+
+    VMFileHandle documentFile = pself->GDI_fileHandle;
+    MemHandle    displayHandle = pself->GDI_display;
+    GMapBlock    mapBlock;
+
+    @call oself::MSG_VIS_INVALIDATE();          /* falls das Blatt kleiner wird */
+    ReadMapBlock(documentFile, &mapBlock);
+    mapBlock.GMB_width = psr->PSR_width;
+    mapBlock.GMB_height = psr->PSR_height;
+    mapBlock.GMB_layout = psr->PSR_layout;
+    mapBlock.GMB_margins = psr->PSR_margins;
+    WriteMapBlock(documentFile, &mapBlock);
+    ApplySheetBounds(documentFile, displayHandle, TRUE);
+    @call oself::MSG_VIS_INVALIDATE();          /* falls es groesser wird */
+}
+
+
+/***********************************************************************
+ *              MSG_PRINT_START_PRINTING
+ ***********************************************************************
+ * ZWECK:       Gleisplan drucken: Blattgroesse melden, zeichnen, fertig.
+ ***********************************************************************/
+/* Methoden-Koerper zu MSG_PRINT_START_PRINTING (GDocumentClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+void
+DocPrintStartPrinting(GDocumentInstance *pself, optr oself, word message, optr printCtrlOD, GStateHandle gstate)
+{
+
+    GMapBlock mapBlock;
+    PageSizeReport pageSizeReport;
+
+    ReadMapBlock(pself->GDI_fileHandle, &mapBlock);
+    pageSizeReport.PSR_width = mapBlock.GMB_width;
+    pageSizeReport.PSR_height = mapBlock.GMB_height;
+    pageSizeReport.PSR_layout = mapBlock.GMB_layout;
+    pageSizeReport.PSR_margins = mapBlock.GMB_margins;
+    @call printCtrlOD::MSG_PRINT_CONTROL_SET_DOC_SIZE_INFO(&pageSizeReport);
+    /* DF_PRINT: MSG_VIS_DRAW laesst dann Gitter und Rand weg */
+    @call oself::MSG_VIS_DRAW(DF_PRINT, gstate);
+    GrNewPage(gstate, PEC_FORM_FEED);
+    @send printCtrlOD::MSG_PRINT_CONTROL_PRINTING_COMPLETED();
+}
+
+
+/***********************************************************************
+ *              Lineale ein- und ausblenden (GDisplayClass, UI-Thread)
+ ***********************************************************************
+ * Das Fenster traegt sich in die Liste der Fenster mit Linealen ein und
+ * bekommt dann von der Lineal-Steuerung MSG_GD_UPDATE_RULERS.
+ ***********************************************************************/
+/* Fenster erscheint: anmelden */
+/* Methoden-Koerper zu MSG_SPEC_BUILD_BRANCH (GDisplayClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+void
+DocSpecBuildBranch(GDisplayInstance *pself, optr oself, word message)
+{
+
+    @call application::MSG_META_GCN_LIST_ADD(oself,
+        GAGCNLT_DISPLAY_OBJECTS_WITH_RULERS, MANUFACTURER_ID_GEOWORKS);
+    
+}
+
+
+/* Fenster verschwindet: abmelden */
+/* Methoden-Koerper zu MSG_SPEC_UNBUILD_BRANCH (GDisplayClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+void
+DocSpecUnbuildBranch(GDisplayInstance *pself, optr oself, word message)
+{
+
+    
+    @call application::MSG_META_GCN_LIST_REMOVE(oself,
+        GAGCNLT_DISPLAY_OBJECTS_WITH_RULERS, MANUFACTURER_ID_GEOWORKS);
+}
+
+
+/* eine Ansicht im Fenster ein- oder ausblenden */
+static void _near
+ShowOrHideView(optr viewObject, Boolean switchOn)
+{
+    if (switchOn) @call viewObject::MSG_GEN_SET_USABLE(VUM_NOW);
+    else    @call viewObject::MSG_GEN_SET_NOT_USABLE(VUM_NOW);
+}
+
+/* Benutzer hat im Menue Optionen/Lineale etwas umgestellt. Die Ecke
+ * zwischen den Linealen gibt es nur, wenn beide zu sehen sind. */
+/* Methoden-Koerper zu MSG_GD_UPDATE_RULERS (GDisplayClass); der duenne @method-Wrapper
+ * mit @callsuper() steht im Hauptmodul mobahn.goc. */
+void
+DocUpdateRulers(GDisplayInstance *pself, optr oself, word message, word attrs)
+{
+
+    MemHandle displayHandle = OptrToHandle(oself);
+    Boolean showVertical = (attrs & RSCA_SHOW_VERTICAL) != 0;
+    Boolean showHorizontal = (attrs & RSCA_SHOW_HORIZONTAL) != 0;
+
+    ShowOrHideView(ConstructOptr(displayHandle, OptrToChunk(@GVertView)), showVertical);
+    ShowOrHideView(ConstructOptr(displayHandle, OptrToChunk(@GHorizView)), showHorizontal);
+    ShowOrHideView(ConstructOptr(displayHandle, OptrToChunk(@GCornerView)), showVertical && showHorizontal);
+}
+
+
+#pragma code_seg()

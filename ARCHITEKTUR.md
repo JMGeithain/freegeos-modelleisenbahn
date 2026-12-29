@@ -1,17 +1,39 @@
 # Architektur – Modelleisenbahn für FreeGEOS
 
-Ein Modul `Modelleisenbahn/mobahn.goc` (Typen, Klassen, globaler
-Zustand, Programm- und Dokumentobjekte, Oberfläche) mit den
-eingebundenen `.goh`-Dateien je Aufgabe: `gdraw`/`gplan`
-(Oberfläche GeoDraw bzw. Menü und Leiste „Anlage“), `gctrl`
-(Werkzeuggruppen), `gdoc` (Dokument, Lineale, Drucken), `gmath`
-(Modellmaße ↔ Punkte, Vektoren, Zahlen als Text), `gtrack`
-(Spurweiten, Gleissysteme, Geometrie der Gleise), `gobj`
-(Zeichenobjekte erzeugen, Gleisenden wiederfinden), `gsym`
-(Gebäude, Landschaft, Züge, Vorschaubilder), `gliste`
-(Stückliste, Prüfung, Maßstab umrechnen), `gtool` (Werkzeuge:
-Maus, Anschließen, Vorschau), `gcmd` (Befehle aus Menü, Leiste
-und Dialogen, Oval), `gicon`/`glogo` (Symbole und Logo).
+Umbau 1.0.2 (27. Dezember 2026, Muster Notensatz 2.0.1), in 1.1.1 auf den
+Stand 1.1 (sechs neue Gleissysteme, 19 Systeme) übertragen: Die
+Implementierung steht in neun eigenen `.goc`-Modulen, die
+gleichnamigen `.goh`-Dateien enthalten nur Deklarationen
+(Typen, Tabellen als `extern`, Prototypen). Alle 55
+`@method`-Wrapper stehen im Hauptmodul `mobahn.goc`, weil
+`@method` derselben Klasse über mehrere `.goc` verteilt je
+eine Klassenkopie erzeugte, von denen nur eine bindet; die
+Methoden-Körper stehen als gewöhnliche Funktionen in den
+Modulen (`CmdSetTool`, `DocVisDraw`, … mit
+`pself`/`oself`/`message`), `@callsuper()` bleibt im Wrapper
+in derselben Reihenfolge wie vorher. Wo `@callsuper()` in der
+Mitte stand, ist der Körper in `…Before`/`…After` geteilt;
+wo es bedingt war, meldet der Körper per Rückgabewert, ob der
+Wrapper es rufen muss.
+
+- `mobahn.goc` – Hauptmodul: Objekte, Oberfläche, Definition
+  des gemeinsamen Zustands, `@classdecl`, Methoden-Wrapper,
+  Texte der Ressource `StringsUI`.
+- `gtypes.goh` – Konstanten und gemeinsame Typen.
+- `gclasses.goh` – Klassen-Deklarationen.
+- `gstate.goh` – gemeinsamer Zustand als `extern` (eine Kopie,
+  definiert im Hauptmodul; Farbtabelle in `gobj.goc`).
+- `gdoc.goc` Dokument/Lineale/Drucken, `gmath.goc` Umrechnung
+  und Zahlen als Text, `gtrack.goc` Gleissysteme/Geometrie
+  (Tabellen `gaugeDefinitions`/`trackSystems`), `gobj.goc`
+  Zeichenobjekte/Gleisenden, `gsym.goc` Gebäude-Katalog
+  (`catalogPieces`) und Vorschau, `gliste.goc` Stückliste,
+  `gtool.goc` Mauswerkzeuge (Werkzeug-Zustand dort definiert,
+  von `gcmd.goc` per `extern` benutzt), `gcmd.goc` Befehle,
+  `gctrl.goc` Werkzeuggruppen.
+- In `.goh` bleibt nur Daten/Oberfläche: `gdraw.goh` und
+  `gplan.goh` (Menüs, Leisten, Dialoge, Texte als Ressourcen),
+  `gicon.goh`/`glogo.goh` (Bilddaten).
 
 Das Zeichenblatt ist ein GrObjBody der GrObj-Bibliothek; ein
 Gleis ist eine Gruppe aus dem Bild (Bettung und Schienen als
@@ -22,6 +44,12 @@ Gleisenden und Zähler für Stückliste und Prüfung. Gerechnet
 wird am Modell in U = 1/100 Millimeter, auf dem Blatt in
 Punkten mit 16 Bit Nachkomma. Der Kopf von `mobahn.goc`
 erklärt den Ablauf am Beispiel „Gleis ansetzen“.
+
+Beweis 1.0.2: NC/EC 0 Compiler-Warnungen, Menübuchstaben-Test
+grün, String-Literale bytegleich bis auf „Version 1.0.2“,
+Basebox Alt-Dokument/Kernfunktionen/Info/ESC/F1, Johannes-
+Retest vor Upload. Token MOBA/MOBD, Hersteller-ID 16506 und
+Ressourcen unverändert.
 
 ## Glossar sprechende Namen 1.0.1
 

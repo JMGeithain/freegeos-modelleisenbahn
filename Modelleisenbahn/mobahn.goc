@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Modelleisenbahn 1.1 fuer FreeGEOS
+ *  PROJEKT:   Modelleisenbahn 1.1.2 fuer FreeGEOS
  *  DATEI:     mobahn.goc  -  Hauptdatei: Typen, Klassen, Variablen,
  *                            Programm- und Dokumentobjekte
  *
@@ -35,15 +35,15 @@
  *
  *  SO LIEST MAN DEN QUELLTEXT AM BESTEN - Beispiel "Gleis ansetzen"
  *    1. Klick auf den Knopf Gleis: die Werkzeugleiste (gplan.goh) schickt
- *       MSG_GP_SET_TOOL an den Prozess; gcmd.goh ruft SetTool().
+ *       MSG_GP_SET_TOOL an den Prozess; gcmd.goc ruft SetTool().
  *    2. Maustaste im Blatt gedrueckt: GBodyClass bekommt
- *       MSG_META_LARGE_START_SELECT (gtool.goh) und ruft ToolStart():
+ *       MSG_META_LARGE_START_SELECT (gtool.goc) und ruft ToolStart():
  *       CollectOpenEnds() sammelt die offenen Gleisenden, FindOpenEnd() sucht
  *       eines unter der Maus, HookTrackPiece() setzt das Stueck dort an.
  *    3. Maus bewegt: MSG_META_LARGE_PTR -> ToolMove(): ChooseAttachEnd()
  *       probiert aus, wie herum das Stueck am besten zur Maus passt.
  *    4. Maustaste losgelassen: MSG_META_LARGE_END_SELECT -> ToolEnd() ->
- *       FinishDrag() -> AddTrackPiece() (gobj.goh) legt die Gruppe in der
+ *       FinishDrag() -> AddTrackPiece() (gobj.goc) legt die Gruppe in der
  *       Dokumentdatei an.
  *    Die anderen Werkzeuge gehen denselben Weg, nur mit anderen Zweigen
  *    in den switch-Anweisungen.
@@ -58,21 +58,32 @@
  *    optr                  Verweis auf ein Objekt: Block-Handle + Chunk
  *    process               das Prozessobjekt des Programms
  *
- *  AUFTEILUNG DES QUELLTEXTS
- *    mobahn.goc   diese Datei
+ *  AUFTEILUNG DES QUELLTEXTS (Umbau 1.0.2, Muster Notensatz 2.0.1)
+ *    mobahn.goc   diese Datei: Objekte, Oberflaeche, gemeinsamer
+ *                 Zustand (Definition) und alle @method-Wrapper
+ *    gtypes.goh   Konstanten und gemeinsame Typen (nur Deklarationen)
+ *    gclasses.goh Klassen (nur Deklarationen, @classdecl nur hier)
+ *    gstate.goh   gemeinsamer Zustand als extern (Definition hier)
  *    gdraw.goh    Oberflaeche: alles aus GeoDraw (Menues, Leisten)
  *    gplan.goh    Oberflaeche: Menue und Leiste "Anlage", Dialoge, Texte
- *    gdoc.goh     Dokument: anlegen, oeffnen, Lineale, Blatt, Drucken
- *    gmath.goh    Modellmasse <-> Punkte, Vektoren, Zahlen als Text
- *    gtrack.goh   Spurweiten, Gleissysteme, Geometrie der Gleise
- *    gobj.goh     Zeichenobjekte erzeugen, Gleisenden wiederfinden
- *    gsym.goh     Gebaeude, Landschaft, Zuege; Vorschaubilder
- *    gliste.goh   Stueckliste, Pruefung, Massstab umrechnen
- *    gtool.goh    Werkzeuge: Maus, Anschliessen, Vorschau, Einsetzen
- *    gcmd.goh     Befehle aus Menue, Leiste und Dialogen, Oval
- *    gctrl.goh    Werkzeuggruppen Gleis, Flexgleis ... fuer die Leisten
- *    gicon.goh    Programm-, Dokument- und Werkzeugbilder
- *    glogo.goh    Logo im Info-Fenster
+ *    gdoc.goc     Dokument: anlegen, oeffnen, Lineale, Blatt, Drucken
+ *    gmath.goc    Modellmasse <-> Punkte, Vektoren, Zahlen als Text
+ *    gtrack.goc   Spurweiten, Gleissysteme, Geometrie der Gleise
+ *    gobj.goc     Zeichenobjekte erzeugen, Gleisenden wiederfinden
+ *    gsym.goc     Gebaeude, Landschaft, Zuege; Vorschaubilder
+ *    gliste.goc   Stueckliste, Pruefung, Massstab umrechnen
+ *    gtool.goc    Werkzeuge: Maus, Anschliessen, Vorschau, Einsetzen
+ *    gcmd.goc     Befehle aus Menue, Leiste und Dialogen, Oval
+ *    gctrl.goc    Werkzeuggruppen Gleis, Flexgleis ... fuer die Leisten
+ *    gicon.goh    Programm-, Dokument- und Werkzeugbilder (Daten)
+ *    glogo.goh    Logo im Info-Fenster (Daten)
+ *    Zu jedem Modul gehoert eine gleichnamige .goh nur mit
+ *    Deklarationen (Typen, Tabellen als extern, Prototypen).
+ *    Die @method-Wrapper stehen alle hier im Hauptmodul, weil
+ *    @method derselben Klasse in mehreren .goc je eine
+ *    Klassenkopie erzeugte, von denen nur eine bindet; die
+ *    Koerper stehen als gewoehnliche Funktionen in den Modulen,
+ *    @callsuper() bleibt im Wrapper.
  *
  *  THREADS
  *    Prozess-Thread: Dokument, Zeichenblatt, Werkzeugkopf - also alles,
@@ -119,210 +130,31 @@
 #include <initfile.h>
 #include <Ansi/string.h>
 
-/***********************************************************************
- *              Konstanten
- ***********************************************************************/
-#define MANUFACTURER_ID        16506           /* Hersteller-ID von Johannes Moeller */
-#define DOC_TOKEN       "MOBD"          /* Kennung der Gleisplan-Dokumente */
-
-#define PROTOCOL_MAJOR     1               /* Fassung des Dokumentformats */
-#define PROTOCOL_MINOR     0
-
-#define RULER_SIZE      15              /* Breite der Lineale (Bildpunkte) */
-#define DEFAULT_WIDTH       842             /* Vorgabe: DIN A4 quer (Punkte) */
-#define DEFAULT_HEIGHT      595
-#define DEFAULT_MARGIN      36              /* Vorgabe: Rand des Blatts */
-#define DEFAULT_SCALE       10              /* Vorgabe: Zeichnung 1:10 */
-#define DEFAULT_SYSTEM      3               /* Vorgabe: H0 Maerklin C-Gleis */
-
-/* ---- Werkzeuge der Leiste "Anlage" ---- */
-#define TOOL_NONE          0               /* keins: GeoDraw-Werkzeug aktiv */
-#define TOOL_TRACK         1               /* Gleisstueck einsetzen */
-#define TOOL_FLEX          2               /* Flexgleis ziehen */
-#define TOOL_BOARD         3               /* Anlagenplatte aufziehen */
-#define TOOL_SYMBOL        4               /* Gebaeude, Landschaft ... */
-#define TOOL_DIMENSION           5               /* Mass ziehen */
-#define TOOL_LIST          6               /* nur Werkzeuggruppe: Stueckliste */
-
-/* ---- Schalter im Menue Anlage (planOptions) ---- */
-#define OPTION_SNAP         0x0001          /* an offenen Gleisenden anschliessen */
-#define OPTION_ANGLE        0x0002          /* freie Gleise in 15-Grad-Schritten */
-#define OPTION_LABEL        0x0004          /* Artikelnummern anschreiben */
-#define OPTION_COLOR        0x0008          /* Gebaeude farbig */
-#define OPTION_DEFAULT      (OPTION_SNAP | OPTION_ANGLE | OPTION_LABEL | OPTION_COLOR)
-
-/* ---- Marken im Linienattribut (Ganzzahl der Gehrungsgrenze) ----
- * Der Nachkommateil sagt, was es genau ist. */
-#define MARK_SYMBOL     203             /* erstes Teil eines Gebaeudes: Nummer */
-#define MARK_DIM        205             /* erstes Teil einer Masslinie */
-#define MARK_PIECE      220             /* erstes Ende eines Gleises: System * 256
-                                         * + Nummer des Stuecks */
-#define MARK_FLEX       221             /* erstes Ende eines Flexgleises: Laenge mm */
-#define MARK_END        222             /* weiteres Gleisende: Spurweite, beim
-                                         * Flexgleis + Radius / 4 mm * 16 */
-#define MARK_BOARD      223             /* Anlagenplatte */
-
-/* ---- Farben: Nummern in colorRgbTable[] ---- */
-#define COLOR_NONE          0               /* keine Flaeche */
-#define COLOR_WHITE           1               /* weiss */
-#define COLOR_WOOD          2               /* Holz, Feld */
-#define COLOR_WATER         3               /* Glas */
-#define COLOR_PLANT         4               /* Laub */
-#define COLOR_GRAY          5               /* Beton */
-#define COLOR_DARK          6               /* dunkle Teile */
-#define COLOR_BLACK_PLAN           7               /* schwarz */
-#define COLOR_BEDDING           8               /* Schotter */
-#define COLOR_NARROW_BEDDING        9               /* Bettung der Schmalspur und Spur G */
-#define COLOR_ROOF          10              /* Ziegeldach */
-#define COLOR_STONE         11              /* helle Flaechen, Anlagenplatte */
-#define COLOR_GRASS         12              /* Wiese */
-#define COLOR_DARK_GREEN        13              /* Nadelbaum */
-#define COLOR_LAKE          14              /* Wasser */
-#define COLOR_ROAD          15              /* Asphalt */
-#define COLOR_COUNT          16
-
-#define OPEN_END_MAX          300             /* so viele offene Gleisenden */
-#define SYSTEM_MAX          24              /* Platz fuer Gleissysteme ... */
-#define PIECE_MAX        40              /* ... mit je so vielen Stuecken */
-#define SYMBOL_MAX          64              /* Platz fuer Gebaeude */
-#define SNAP_POINTS         7               /* Fangweite in Punkten auf dem Blatt */
-#define ATTRIBUTE_CHUNK      0x10            /* Attributtabelle in ihrem VM-Block */
-#define PREVIEW_WIDTH          170             /* Groesse der Vorschaubilder */
-#define PREVIEW_HEIGHT          110
-
-/* Linienstaerken in Punkten als 16.16-Zahl: 0x10000 waere 1 Punkt */
-#define HAIRLINE        0x4000          /* 1/4 Punkt: Gebaeude, Masse */
-
-/***********************************************************************
- *              Typen
- ***********************************************************************/
-
-/* ein Punkt oder Vektor auf dem Blatt, in Punkten (16.16) */
-typedef struct {
-    WWFixedAsDWord x, y;
-} FixedPoint;
-
-/* ein offenes Gleisende */
-typedef struct {
-    FixedPoint  position;                      /* Lage auf dem Blatt */
-    FixedPoint  direction;                     /* Richtung nach aussen, Laenge 1 */
-    byte gauge;                         /* Spurweite GAUGELEMENT_... */
-} OpenTrackEnd;
-
-/* Linienattribute eines Zeichenobjekts, wie sie die GrObj-Bibliothek
- * wirklich ablegt. In grobj.goh steht hinter dem Linienstil noch ein
- * Feld GOBLAE_drawMode, das es in der Bibliothek (grobj.def) nicht gibt;
- * alles danach waere um ein Byte verschoben. Deshalb die eigene Fassung. */
-typedef struct {
-    StyleSheetElementHeader LA_style;
-    byte           LA_r, LA_g, LA_b;    /* Farbe */
-    LineEnd        LA_end;              /* Linienende LELEMENT_... */
-    LineJoin       LA_join;
-    WWFixed        LA_width;            /* Linienstaerke in Punkten */
-    SystemDrawMask LA_mask;             /* Raster, SDM_0 = keine Linie */
-    LineStyle      LA_lineStyle;
-    WWFixed        LA_miter;            /* Gehrungsgrenze: traegt die Marke */
-    byte           LA_type;             /* GOLAET_BASE */
-    byte           LA_info;             /* Pfeilspitzen */
-    byte           LA_arrowAngle;
-    byte           LA_arrowLength;
-    word           LA_reserved;
-} GLineAttr;
-
-/* Kopfblock (Map-Block) der Dokumentdatei */
-typedef struct {
-    VMBlockHandle  GMB_body;            /* Block mit Zeichenblatt, Attribut-
-                                         * verwalter und Linealen */
-    dword          GMB_width;           /* Blattbreite in Punkten */
-    dword          GMB_height;          /* Blatthoehe in Punkten */
-    PageLayout     GMB_layout;          /* Papierart und Ausrichtung */
-    PCMarginParams GMB_margins;         /* Seitenraender */
-} GMapBlock;
+@include "gtypes.goh"
+@include "gclasses.goh"
+@include "gmath.goh"
+@include "gtrack.goh"
+@include "gsym.goh"
+@include "gobj.goh"
+@include "gliste.goh"
+@include "gtool.goh"
+@include "gcmd.goh"
+@include "gctrl.goh"
+@include "gdoc.goh"
 
 /***********************************************************************
  *              Klassen
  ***********************************************************************/
 
 /* Diese Klasse gibt es in der GrObj-Bibliothek, sie fehlt aber in der
- * Kopfdatei grobj.goh */
+ * Kopfdatei grobj.goh. Die eigenen Klassen stehen in gclasses.goh,
+ * @classdecl nur hier, wo die Objekte definiert sind. */
 @deflib grobj
 @class GrObjBothColorSelectorClass, ColorSelectorClass;
 @default GCI_output = (TO_APP_TARGET);
 @default GI_states = (@default | GS_ENABLED);
 @endc
 @endlib
-
-/* Prozess: nimmt alle Befehle aus Menue und Leiste "Anlage" an */
-@class GProcessClass, GenProcessClass;
-    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_TOOL;
-    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_SYSTEM;
-    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_PIECE;
-    @message void MSG_GP_PIECE_QUERY(optr list = cx:dx, word item = bp);
-    @message void MSG_GP_OPEN_TRACK();          /* Knopf "Gleise..." */
-    @message void MSG_GP_TURN();                /* "Wenden" */
-    @message void MSG_GP_APPEND();              /* "Anfuegen" */
-    @message void MSG_GP_CUSTOM_STR();          /* Dialog "Gleis nach Mass" */
-    @message void MSG_GP_CUSTOM_CUR();
-    @message void MSG_GP_OVAL();                /* Dialog "Oval einsetzen" */
-    @message void MSG_GP_BOARD_APPLY();         /* Dialog "Platte nach Mass" */
-    @message void MSG_GP_SLOPE();               /* Dialog "Steigung berechnen" */
-    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_SNAP;
-    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_GRID;
-    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_SCALE;
-    @message (GEN_BOOLEAN_GROUP_APPLY_MSG) MSG_GP_SET_OPTS;
-    @message (GEN_VALUE_APPLY_MSG) MSG_GP_SET_MINR;
-    @message void MSG_GP_LIST_UPDATE();         /* Dialog "Stueckliste" */
-    @message void MSG_GP_LIST_INSERT();
-    @message void MSG_GP_OPEN_LIST();           /* Knopf "Stueckliste..." */
-    @message void MSG_GP_OPEN_SYM();            /* Knopf "Gebaeude..." */
-    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_CATEGORY;
-    @message void MSG_GP_SYM_QUERY(optr list = cx:dx, word item = bp);
-    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_SYMBOL;
-    @message (GEN_VALUE_APPLY_MSG) MSG_GP_SET_ROT;
-    @message (GEN_VALUE_APPLY_MSG) MSG_GP_SET_SYM_W;
-    @message (GEN_VALUE_APPLY_MSG) MSG_GP_SET_SYM_H;
-    @message void MSG_GP_SYNC_UI();             /* Anzeige nach dem Dokument stellen */
-@endc;
-
-/* Dokument (laeuft im Prozess-Thread) */
-@class GDocumentClass, GenDocumentClass;
-@endc;
-
-/* Fenster eines Dokuments: blendet die Lineale ein und aus */
-@class GDisplayClass, GenDisplayClass;
-    @message void MSG_GD_UPDATE_RULERS(word attrs = cx);
-@endc;
-
-/* Zeichenblatt: GrObjBody mit den Werkzeugen der Leiste "Anlage". Massstab
- * und Gleissystem stehen als Objektvariablen im Blatt und damit in der
- * Dokumentdatei. */
-@class GBodyClass, GrObjBodyClass;
-    @instance word GBI_scale = DEFAULT_SCALE;
-    @instance word GBI_system = DEFAULT_SYSTEM;
-@endc;
-
-/* Werkzeugkopf: merkt, wenn der Benutzer ein GeoDraw-Werkzeug waehlt */
-@class GHeadClass, GrObjHeadClass;
-@endc;
-
-/* Vorschau in den Fenstern "Gleise" und "Gebaeude und Landschaft" */
-@class GPrevClass, VisContentClass;
-    /* Gleis:   sym = System * 256 + Stueck, w = Ende, das anschliesst
-     * Gebaeude: sym = Nummer, w und h = Laenge und Breite in mm */
-    @message void MSG_GV_SHOW(word sym = cx, word w = dx, word h = bp);
-    @instance Boolean GVI_track = FALSE;        /* TRUE: zeigt Gleise */
-    @instance word GVI_sym = 0;
-    @instance word GVI_w = 0;
-    @instance word GVI_h = 0;
-@endc;
-
-/* Steuerung fuer eine Werkzeuggruppe der Leiste "Anlage" (gctrl.goh) */
-@class GPlanControlClass, GenControlClass;
-    @message void MSG_GPC_SHOW_TOOL(word tool = cx);    /* Knopf ein/aus */
-    @message void MSG_GPC_SHOW_SYSTEM(word sys = cx);   /* Liste stellen */
-    @instance word GPCI_tool = TOOL_NONE;          /* welches Werkzeug TOOL_... */
-    @default GI_states = @default | GS_ENABLED;
-@endc;
 
 @classdecl GProcessClass, neverSaved;
 @classdecl GDocumentClass;
@@ -335,55 +167,51 @@ typedef struct {
 /***********************************************************************
  *              Globale Variablen (Prozess-Thread)
  ***********************************************************************/
-static const byte colorRgbTable[COLOR_COUNT][3] = {    /* Rot, Gruen, Blau zu COLOR_... */
-    { 255, 255, 255 }, { 255, 255, 255 }, { 240, 214, 170 },
-    { 190, 218, 240 }, { 176, 222, 168 }, { 221, 221, 221 },
-    { 96, 96, 96 },    { 0, 0, 0 },       { 205, 205, 205 },
-    { 226, 205, 170 }, { 214, 92, 66 },   { 250, 244, 226 },
-    { 214, 238, 196 }, { 110, 168, 100 }, { 160, 200, 236 },
-    { 176, 176, 184 }
-};
+static /* colorRgbTable steht in gobj.goc, wo sie benutzt wird (gstate.goh). */
 
-static optr  activeBody    = NullOptr;       /* Zeichenblatt des aktiven Dokuments */
-static optr  undoLastObject = NullOptr;       /* letztes Objekt vor dem Schritt, siehe gobj.goh */
-static word  activeScale   = DEFAULT_SCALE;      /* sein Massstab (10 = 1:10) */
+/* Der gemeinsame Zustand wird in den Modulen benutzt,
+ * hier nur definiert (W202). */
+#pragma disable_message(202)
+optr  activeBody    = NullOptr;       /* Zeichenblatt des aktiven Dokuments */
+optr  undoLastObject = NullOptr;       /* letztes Objekt vor dem Schritt, siehe gobj.goc */
+word  activeScale   = DEFAULT_SCALE;      /* sein Massstab (10 = 1:10) */
 
-static word  currentTool  = TOOL_NONE;         /* Werkzeug der Leiste "Anlage" TOOL_... */
-static Boolean toolSwitching = FALSE;        /* wir stellen gerade selbst um */
+word  currentTool  = TOOL_NONE;         /* Werkzeug der Leiste "Anlage" TOOL_... */
+Boolean toolSwitching = FALSE;        /* wir stellen gerade selbst um */
 
-static word  currentSystem   = DEFAULT_SYSTEM;     /* Gleissystem, Nummer in trackSystems[] */
-static word  currentPiece = 0;              /* gewaehltes Stueck dieses Systems */
-static word  chosenAttachEnd   = 0;              /* sein Ende, das angeschlossen wird */
-static word  curveAttachEnd = 0;              /* dasselbe fuer Boegen: 0 rechts, 1 links */
-static word  minimumRadiusMm     = 358;            /* Mindestradius fuer Flexgleis in mm */
+word  currentSystem   = DEFAULT_SYSTEM;     /* Gleissystem, Nummer in trackSystems[] */
+word  currentPiece = 0;              /* gewaehltes Stueck dieses Systems */
+word  chosenAttachEnd   = 0;              /* sein Ende, das angeschlossen wird */
+word  curveAttachEnd = 0;              /* dasselbe fuer Boegen: 0 rechts, 1 links */
+word  minimumRadiusMm     = 358;            /* Mindestradius fuer Flexgleis in mm */
 
-static word  snapGridMm   = 10;             /* Fangraster fuer Lagen und Laengen */
-static word  visibleGridMm   = 100;            /* sichtbares Gitter, 0 = keins */
-static word  planOptions     = OPTION_DEFAULT;
+word  snapGridMm   = 10;             /* Fangraster fuer Lagen und Laengen */
+word  visibleGridMm   = 100;            /* sichtbares Gitter, 0 = keins */
+word  planOptions     = OPTION_DEFAULT;
 
-static word  chosenCategory   = 0;              /* Gebaeude: Gruppe, Nummer ... */
-static word  chosenSymbolId    = 0;
-static word  chosenSymbolWidthMm     = 0;              /* ... Laenge und Breite in mm */
-static word  chosenSymbolDepthMm     = 0;
-static word  chosenSymbolRotation   = 0;              /* ... Drehung in Grad */
+word  chosenCategory   = 0;              /* Gebaeude: Gruppe, Nummer ... */
+word  chosenSymbolId    = 0;
+word  chosenSymbolWidthMm     = 0;              /* ... Laenge und Breite in mm */
+word  chosenSymbolDepthMm     = 0;
+word  chosenSymbolRotation   = 0;              /* ... Drehung in Grad */
 
 /* Ergebnis von CollectOpenEnds(): offene Gleisenden und Zaehler */
-static OpenTrackEnd openEnds[OPEN_END_MAX];
-static word  openEndCount    = 0;
-static word  jointCount  = 0;              /* geschlossene Verbindungen */
-static word  pieceCounts[SYSTEM_MAX][PIECE_MAX];
-static word  flexCounts[SYSTEM_MAX];         /* Flexgleise je Spurweite ... */
-static dword flexLengthsMm[SYSTEM_MAX];           /* ... und ihre Laenge in mm */
-static word  flexMinimumRadiusMm = 0xffff;         /* kleinster Radius in mm */
-static dword trackLengthMm = 0;              /* Laenge aller Gleise in mm */
-static word  symbolCounts[SYMBOL_MAX];
+OpenTrackEnd openEnds[OPEN_END_MAX];
+word  openEndCount    = 0;
+word  jointCount  = 0;              /* geschlossene Verbindungen */
+word  pieceCounts[SYSTEM_MAX][PIECE_MAX];
+word  flexCounts[SYSTEM_MAX];         /* Flexgleise je Spurweite ... */
+dword flexLengthsMm[SYSTEM_MAX];           /* ... und ihre Laenge in mm */
+word  flexMinimumRadiusMm = 0xffff;         /* kleinster Radius in mm */
+dword trackLengthMm = 0;              /* Laenge aller Gleise in mm */
+word  symbolCounts[SYMBOL_MAX];
 
 /* hier geht es mit "Anfuegen" weiter */
-static FixedPoint   lastEndPosition  = { 0, 0 };
-static FixedPoint   lastEndDirection  = { 0x10000, 0 };
-static byte  lastGauge = 0;
-static Boolean haveLastEnd = FALSE;
-static FixedPoint   freeTrackDirection  = { 0x10000, 0 }; /* Richtung frei liegender Gleise */
+FixedPoint   lastEndPosition  = { 0, 0 };
+FixedPoint   lastEndDirection  = { 0x10000, 0 };
+byte  lastGauge = 0;
+Boolean haveLastEnd = FALSE;
+FixedPoint   freeTrackDirection  = { 0x10000, 0 }; /* Richtung frei liegender Gleise */
 
 /***********************************************************************
  *              Programmobjekt
@@ -482,16 +310,20 @@ static FixedPoint   freeTrackDirection  = { 0x10000, 0 }; /* Richtung frei liege
 @object GenInteractionClass GDAboutDialog = {
     GI_visMoniker = "Info \237ber Modelleisenbahn";
     GI_comp = @GDAbout1, @GDAbout2, @GDAboutLogo, @GDAbout4, @GDAbout5,
-              @GDAboutOK;
+              @GDAbout6, @GDAboutOK;
     GII_visibility = GIV_DIALOG;
     GII_attrs = @default | GIA_MODAL | GIA_NOT_USER_INITIATABLE;
     HINT_CENTER_CHILDREN_HORIZONTALLY;
 }
 @object GenGlyphClass GDAbout1 = { GI_visMoniker = "Modelleisenbahn"; }
-@object GenGlyphClass GDAbout2 = { GI_visMoniker = "Version 1.1"; }
+@object GenGlyphClass GDAbout2 = { GI_visMoniker = "Version 1.1.2"; }
 @object GenGlyphClass GDAboutLogo = { GI_visMoniker = list { @MAboutLogo }; }
 @object GenGlyphClass GDAbout4 = { GI_visMoniker = "2026 \251 by M\232llerjaner"; }
 @object GenGlyphClass GDAbout5 = { GI_visMoniker = "Johannes M\232ller, Syhra"; }
+/* KI-Hinweis (Johannes, 28.12.2026): Diese Zeile steht in
+ * allen seinen Info-Fenstern, damit sichtbar ist, dass das
+ * Programm mit Hilfe von KI erstellt wurde. */
+@object GenGlyphClass GDAbout6 = { GI_visMoniker = "Programmiert mit Hilfe von KI (Muse, ChatGPT und Claude)"; }
 @object GenTriggerClass GDAboutOK = {
     GI_visMoniker = @VMO_CANCEL, "OK";
     GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE;
@@ -662,14 +494,424 @@ static FixedPoint   freeTrackDirection  = { 0x10000, 0 }; /* Richtung frei liege
 @end BodyTempUI;
 
 /***********************************************************************
- *              Programmteile
+ *              Texte der Module (Ressource StringsUI)
  ***********************************************************************/
-@include "gdoc.goh"
-@include "gmath.goh"
-@include "gtrack.goh"
-@include "gobj.goh"
-@include "gsym.goh"
-@include "gliste.goh"
-@include "gtool.goh"
-@include "gcmd.goh"
-@include "gctrl.goh"
+/* Frueher in gsym.goh/gtrack.goh eingebunden; die Ressource wird
+ * einmal hier definiert, die Module sehen die Texte per @extern. */
+/* aus gtrack.goh */
+@start StringsUI, data;
+@chunk char ArtZ[]   = "8500|8503|8504|8505|8506|8507|8510|8520|8521|8530|8531|"
+                       "8591|8562|8563|8559|Prellbock";
+@chunk char ArtN[]   = "9100|9101|G 57,5|9120|9125|9127|9131|9136|9170|9171|9157|"
+                       "9162/9163|Prellbock";
+@chunk char ArtTT[]  = "83101|83102|83105|83103|83104|83120|83109|83110|83113|"
+                       "83106|83107|83111|83324|83323|83332|EW2 re|EW3 li|83341|"
+                       "K1|Prellbock";
+@chunk char ArtH0C[] = "24188|24172|24229|24236|24094|24077|24071|24064|24130|"
+                       "24115|24107|24230|24224|24215|24206|24330|24315|24430|"
+                       "24530|24912|24611|24612|24711|24712|24671|24672|24630|"
+                       "24640|24624|24740|24720|24977";
+@chunk char ArtH0K[] = "2200|2201|2202|2203|2204|2206|2207|2208|2209|2293|2221|"
+                       "2231|2241|2251|22715|22716|2258|Prellbock";
+@chunk char ArtH0P[] = "55200|55201|55202|55203|55204|55205|55211|55251|55212|"
+                       "55252|55213|55214|55219|55220|55221|55222|55223|55227|"
+                       "55228|55225|55226|55240|55241|55224|Prellbock";
+@chunk char ArtH0R[] = "42410|42412|42413|42411|42406|42422|42408|42423|42409|"
+                       "42424|42425|42426|42427|42428|42430|42442|42443|Wl10|"
+                       "42489|BWl2/3|BWr2/3|BWl3/4|BWr3/4|BWl5/6|BWr5/6|K15|"
+                       "DKW15|K30|Prellbock";
+@chunk char ArtH0e[] = "G 134,4|G 47,9|32204|Gegenbogen|85638|EW 18 re|Prellbock";
+@chunk char ArtH0m[] = "Flex 200|Flex 100|Flex 50|Flex R350|Flex R490|EW 18 li|"
+                       "85631|Prellbock";
+@chunk char ArtS[]   = "G200|G100|G50|R550|R650|R900|W15 li|W15 re|K15|Prellbock";
+@chunk char Art0[]   = "45010|45011|45021|45022|45023|45025|45031|45032|DKW|"
+                       "Prellbock";
+@chunk char Art1[]   = "5903|59061|59053|5922|5935|59072|59076|5965|5966|Prellbock";
+@chunk char ArtG[]   = "35200|35201|35202|35203|35204|35208|35209|35211|35213|"
+                       "35214|35215|G-R5 7,5|35217|35218|35220|35221|35228|35229|"
+                       "35222|35223|35226|35227|35240|35280";
+@chunk char ArtH0M[] = "5106|5107|5129|5108|5109|5110|5208|5100|5101|5102|5200|"
+                       "5201|5206|5205|5120|5203|5204|5138|5139|5141|5142|5214|"
+                       "5114|5211|5207|5128|Prellbock";
+@chunk char ArtH0F[] = "6101|6102|6103|6107|6120|6122|6125|6127|6131|6133|6138|"
+                       "6170|6171|6174|6175|6157|6162|6163|6164|6165|6116";
+@chunk char ArtH0G[] = "61110|61111|61113|61112|61122|61129|61123|61130|61124|"
+                       "61128|61140|61141|61154|61155|61160|61164|Prellbock";
+@chunk char ArtNTrix[] = "14904|14902|14905|14906|14907|14909|14908|14903|14912|"
+                       "14914|14916|14922|14924|14926|14910|14911|14919|14920|"
+                       "14921|14929|14917|14927|14918|14928|14951|14953|14954|"
+                       "14955|14981|14983|14958|14973|14960|14968|14991";
+@chunk char ArtGLgb[] = "10000|10600|10610|10150|10080|10070|10050|10040|11000|"
+                       "11020|11040|15000|16000|18000|18020|12100|12000|16140|"
+                       "16040|18150|18050|13000|Prellbock";
+@chunk char ArtZRoku[] = "R001|R024|R030|R009|R083|R036|G 53,6|R002|R032|R004|"
+                       "R033|R014|R015|R012|R003|R005|R019|R011|R010|R018|R039|"
+                       "R040|R022|R023|R026|R027|R020|R034/R035|R013";
+@end StringsUI;
+
+/* aus gsym.goh */
+@start StringsUI, data;
+@chunk char StrSyms[] =
+    /* Bahnhof und Bahnbetrieb */
+    "Bahnhofsgeb\212ude|"
+    "Haltepunkt|"
+    "Bahnsteig|"
+    "Bahnsteig mit Dach|"
+    "G\237terschuppen|"
+    "Laderampe|"
+    "Stellwerk|"
+    "Lokschuppen, 1 Stand|"
+    "Lokschuppen, 2 St\212nde|"
+    "Drehscheibe|"
+    "Bekohlung|"
+    "Wasserturm|"
+    "Bahn\237bergang|"
+    "Tunnelportal, 1 Gleis|"
+    "Tunnelportal, 2 Gleise|"
+    "Br\237cke|"
+    "Signal|"
+    /* Haeuser */
+    "Einfamilienhaus|"
+    "Haus mit Walmdach|"
+    "Reihenhaus|"
+    "Mehrfamilienhaus|"
+    "Gesch\212ftshaus|"
+    "Gasthof|"
+    "Bauernhof|"
+    "Scheune|"
+    "Kirche|"
+    "Fabrik|"
+    "Lagerhalle|"
+    "Garage|"
+    /* Landschaft */
+    "Laubbaum|"
+    "Nadelbaum|"
+    "Baumgruppe|"
+    "Hecke|"
+    "Berg|"
+    "Felsen|"
+    "See|"
+    "Fluss, St\237ck|"
+    "Wiese|"
+    "Feld|"
+    /* Strassen */
+    "Stra\247e, gerade|"
+    "Kreuzung|"
+    "Einm\237ndung|"
+    "Parkplatz|"
+    "Marktplatz|"
+    "Auto|"
+    "Lastwagen|"
+    "Bus|"
+    /* Zuege */
+    "Reisezugwagen, 26,4 m|"
+    "Umbauwagen, 13 m|"
+    "G\237terwagen, 14 m|"
+    "Kesselwagen, 12 m|"
+    "Dampflok mit Tender, 23 m|"
+    "E-Lok, 19 m|"
+    "Diesellok, 16 m|"
+    "Rangierlok, 10 m|"
+    "Schienenbus, 14 m|"
+    /* Technik und Raum (wirkliche Groesse) */
+    "Fahrpult|"
+    "Digitalzentrale|"
+    "Trafo|"
+    "Stellpult|"
+    "Stuhl|"
+    "Bedienplatz, 60 cm|"
+    "Zimmert\237r";
+@end StringsUI;
+
+/***********************************************************************
+ *              Methoden-Wrapper
+ ***********************************************************************
+ * Alle @method stehen hier im Hauptmodul (siehe Kopf: Klassenkopien),
+ * die Koerper als gewoehnliche Funktionen in den Modulen. Nur hier
+ * steht @callsuper(), in derselben Reihenfolge wie vorher. */
+@method GDocumentClass, MSG_GEN_DOCUMENT_INITIALIZE_DOCUMENT_FILE
+{
+    if (@callsuper()) return TRUE;
+    return DocGenDocumentInitializeDocumentFile(pself, oself, message);
+}
+
+@method GDocumentClass, MSG_GEN_DOCUMENT_ATTACH_UI_TO_DOCUMENT
+{
+    DocGenDocumentAttachUiToDocumentBefore(pself, oself, message);
+    @callsuper();
+    DocGenDocumentAttachUiToDocumentAfter(pself, oself, message);
+}
+
+@method GDocumentClass, MSG_GEN_DOCUMENT_DETACH_UI_FROM_DOCUMENT
+{
+    DocGenDocumentDetachUiFromDocument(pself, oself, message);
+    @callsuper();
+}
+
+@method GDocumentClass, MSG_VIS_DRAW
+{
+    DocVisDraw(pself, oself, message, drawFlags, gstate);
+    @callsuper();
+}
+
+@method GDocumentClass, MSG_META_GAINED_TARGET_EXCL
+{
+    @callsuper();
+    DocMetaGainedTargetExcl(pself, oself, message);
+}
+
+@method GDocumentClass, MSG_META_LOST_TARGET_EXCL
+{
+    DocMetaLostTargetExcl(pself, oself, message);
+    @callsuper();
+}
+
+@method GDocumentClass, MSG_META_SEND_CLASSED_EVENT
+{
+    if (DocMetaSendClassedEvent(pself, oself, message, event, whereTo)) @callsuper();
+}
+
+@method GDocumentClass, MSG_PRINT_REPORT_PAGE_SIZE
+{
+    DocPrintReportPageSize(pself, oself, message, psr);
+}
+
+@method GDocumentClass, MSG_PRINT_START_PRINTING
+{
+    DocPrintStartPrinting(pself, oself, message, printCtrlOD, gstate);
+}
+
+@method GDisplayClass, MSG_SPEC_BUILD_BRANCH
+{
+    DocSpecBuildBranch(pself, oself, message);
+    @callsuper();
+}
+
+@method GDisplayClass, MSG_SPEC_UNBUILD_BRANCH
+{
+    @callsuper();
+    DocSpecUnbuildBranch(pself, oself, message);
+}
+
+@method GDisplayClass, MSG_GD_UPDATE_RULERS
+{
+    DocUpdateRulers(pself, oself, message, attrs);
+}
+
+@method GPrevClass, MSG_VIS_RECALC_SIZE
+{
+    return SymVisRecalcSize(pself, oself, message);
+}
+
+@method GPrevClass, MSG_GV_SHOW
+{
+    SymShow(pself, oself, message, sym, w, h);
+}
+
+@method GPrevClass, MSG_VIS_DRAW
+{
+    SymVisDraw(pself, oself, message, drawFlags, gstate);
+}
+
+@method GBodyClass, MSG_META_LARGE_START_SELECT
+{
+    if (!ToolMetaLargeStartSelect(pself, oself, message, retVal, largeMouseDataStruct)) @callsuper();
+}
+
+@method GBodyClass, MSG_META_LARGE_PTR
+{
+    if (!ToolMetaLargePtr(pself, oself, message, retVal, largeMouseDataStruct)) @callsuper();
+}
+
+@method GBodyClass, MSG_META_LARGE_DRAG_SELECT
+{
+    if (!ToolMetaLargeDragSelect(pself, oself, message, retVal, largeMouseDataStruct)) @callsuper();
+}
+
+@method GBodyClass, MSG_META_LARGE_END_SELECT
+{
+    if (!ToolMetaLargeEndSelect(pself, oself, message, retVal, largeMouseDataStruct)) @callsuper();
+}
+
+@method GBodyClass, MSG_META_KBD_CHAR
+{
+    if (ToolMetaKbdChar(pself, oself, message, character, flags)) @callsuper();
+}
+
+@method GHeadClass, MSG_GH_SET_CURRENT_TOOL
+{
+    @callsuper();
+    ToolSetCurrentTool(pself, oself, message);
+}
+
+@method GHeadClass, MSG_GH_SEND_NOTIFY_CURRENT_TOOL
+{
+    if (ToolSendNotifyCurrentTool(pself, oself, message)) @callsuper();
+}
+
+@method GProcessClass, MSG_GP_SET_TOOL
+{
+    CmdSetTool(oself, message, selection, numSelections);
+}
+
+@method GProcessClass, MSG_GP_SET_SNAP
+{
+    CmdSetSnap(oself, message, selection);
+}
+
+@method GProcessClass, MSG_GP_SET_OPTS
+{
+    CmdSetOpts(oself, message, selectedBooleans);
+}
+
+@method GProcessClass, MSG_GP_SET_MINR
+{
+    CmdSetMinr(oself, message, value);
+}
+
+@method GProcessClass, MSG_GP_SET_SYSTEM
+{
+    CmdSetSystem(oself, message, selection);
+}
+
+@method GProcessClass, MSG_GP_PIECE_QUERY
+{
+    CmdPieceQuery(oself, message, list, item);
+}
+
+@method GProcessClass, MSG_GP_SET_PIECE
+{
+    CmdSetPiece(oself, message, selection);
+}
+
+@method GProcessClass, MSG_GP_OPEN_TRACK
+{
+    CmdOpenTrack(oself, message);
+}
+
+@method GProcessClass, MSG_GP_TURN
+{
+    CmdTurn(oself, message);
+}
+
+@method GProcessClass, MSG_GP_SET_GRID
+{
+    CmdSetGrid(oself, message, selection);
+}
+
+@method GProcessClass, MSG_GP_SET_SCALE
+{
+    CmdSetScale(oself, message, selection);
+}
+
+@method GProcessClass, MSG_GP_SYNC_UI
+{
+    CmdSyncUi(oself, message);
+}
+
+@method GProcessClass, MSG_GP_APPEND
+{
+    CmdAppend(oself, message);
+}
+
+@method GProcessClass, MSG_GP_CUSTOM_STR
+{
+    CmdCustomStr(oself, message);
+}
+
+@method GProcessClass, MSG_GP_CUSTOM_CUR
+{
+    CmdCustomCur(oself, message);
+}
+
+@method GProcessClass, MSG_GP_OVAL
+{
+    CmdOval(oself, message);
+}
+
+@method GProcessClass, MSG_GP_BOARD_APPLY
+{
+    CmdBoardApply(oself, message);
+}
+
+@method GProcessClass, MSG_GP_SLOPE
+{
+    CmdSlope(oself, message);
+}
+
+@method GProcessClass, MSG_GP_OPEN_SYM
+{
+    CmdOpenSym(oself, message);
+}
+
+@method GProcessClass, MSG_GP_SET_CATEGORY
+{
+    CmdSetCategory(oself, message, selection);
+}
+
+@method GProcessClass, MSG_GP_SYM_QUERY
+{
+    CmdSymQuery(oself, message, list, item);
+}
+
+@method GProcessClass, MSG_GP_SET_SYMBOL
+{
+    CmdSetSymbol(oself, message, selection);
+}
+
+@method GProcessClass, MSG_GP_SET_ROT
+{
+    CmdSetRot(oself, message, value);
+}
+
+@method GProcessClass, MSG_GP_SET_SYM_W
+{
+    CmdSetSymW(oself, message, value);
+}
+
+@method GProcessClass, MSG_GP_SET_SYM_H
+{
+    CmdSetSymH(oself, message, value);
+}
+
+@method GProcessClass, MSG_GP_LIST_UPDATE
+{
+    CmdListUpdate(oself, message);
+}
+
+@method GProcessClass, MSG_GP_OPEN_LIST
+{
+    CmdOpenList(oself, message);
+}
+
+@method GProcessClass, MSG_GP_LIST_INSERT
+{
+    CmdListInsert(oself, message);
+}
+
+@method GProcessClass, MSG_GEN_PROCESS_OPEN_APPLICATION
+{
+    CmdGenProcessOpenApplicationBefore(oself, message);
+    @callsuper();
+    CmdGenProcessOpenApplicationAfter(oself, message);
+}
+
+@method GPlanControlClass, MSG_GEN_CONTROL_GET_INFO
+{
+    CtrlGenControlGetInfo(pself, oself, message, info);
+}
+
+@method GPlanControlClass, MSG_GEN_CONTROL_TWEAK_DUPLICATED_TOOLBOX_UI
+{
+    CtrlGenControlTweakDuplicatedToolboxUi(pself, oself, message, toolBlock, toolboxFeatures);
+}
+
+@method GPlanControlClass, MSG_GPC_SHOW_TOOL
+{
+    CtrlShowTool(pself, oself, message, tool);
+}
+
+@method GPlanControlClass, MSG_GPC_SHOW_SYSTEM
+{
+    CtrlShowSystem(pself, oself, message, sys);
+}

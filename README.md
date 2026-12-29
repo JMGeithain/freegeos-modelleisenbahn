@@ -1,5 +1,7 @@
 # Modelleisenbahn für FreeGEOS
 
+> **Version 1.1.2** (28. Dezember 2026): Info-Fenster um die Zeile „Programmiert mit Hilfe von KI (Muse, ChatGPT und Claude)“ ergänzt; sonst unverändert. Von Johannes auf seinem System erprobt („Es funktioniert alles“, 29. Dezember 2026).
+
 Gleispläne für die Modelleisenbahn entwerfen – unter FreeGEOS (PC/GEOS 2.x und
 neuer). Modelleisenbahn enthält die Werkzeuge, Menüs und Leisten von GeoDraw und
 dazu das Menü und die Leiste **Anlage**.
@@ -10,7 +12,9 @@ dazu das Menü und die Leiste **Anlage**.
 [Symbole](icon/vorschau.png) – diese Bilder sind aus den Tabellen des Programms
 berechnet.
 
-> **Stand:** Version 1.1 mit 19 Gleissystemen. Die sechs neuen Systeme sind
+> **Stand:** Version 1.1.2 mit 19 Gleissystemen (`.goh`-nach-`.goc`-Umbau
+> aus 1.1.1 auf den Stand 1.1 übertragen, Muster Notensatz 2.0.1, Verhalten unverändert;
+> Architektur in `ARCHITEKTUR.md`). Version 1.1 mit 19 Gleissystemen. Die sechs neuen Systeme sind
 > nachgerechnet (Kreise, Ovale mit und ohne Ausweichgleis, Weichenverbindungen), und im
 > laufenden FreeGEOS (Basebox, NC-Fassung, 27.12.2026) erprobt: Ovale mit Ausweichgleis in allen
 > sechs Systemen, Kreuzung ansetzen, Stückliste, Speichern und Öffnen, dazu ein Plan aus
@@ -108,15 +112,19 @@ und nach dem Bogen aus dem Parallelabstand 33,6 mm berechnet.
 
 ## Technik
 
-- `mobahn.goc` Klassen und Oberfläche, `gdraw.goh` GeoDraw-Teil, `gplan.goh`
-  Menü/Leiste/Dialoge Anlage, `gtrack.goh` Gleissysteme und Geometrie,
-  `gobj.goh` Zeichenobjekte und Gleisenden, `gtool.goh` Mauswerkzeuge,
-  `gcmd.goh` Befehle, `gsym.goh` Gebäude, `gliste.goh` Stückliste und Maßstab,
-  `gctrl.goh` Werkzeuggruppen, `gdoc.goh` Dokument und Druck, `gmath.goh`
-  Umrechnung.
+- `mobahn.goc` Hauptmodul: Objekte, Oberfläche, gemeinsamer Zustand und
+  alle `@method`-Wrapper; `gtypes.goh`/`gclasses.goh`/`gstate.goh` nur
+  Deklarationen. Implementierung in eigenen Modulen: `gtrack.goc`
+  Gleissysteme und Geometrie, `gobj.goc` Zeichenobjekte und Gleisenden,
+  `gtool.goc` Mauswerkzeuge, `gcmd.goc` Befehle, `gsym.goc` Gebäude,
+  `gliste.goc` Stückliste und Maßstab, `gctrl.goc` Werkzeuggruppen,
+  `gdoc.goc` Dokument und Druck, `gmath.goc` Umrechnung; zu jedem Modul
+  eine gleichnamige `.goh` nur mit Deklarationen. `gdraw.goh` GeoDraw-Teil
+  und `gplan.goh` Menü/Leiste/Dialoge Anlage sind Oberflächen-Ressourcen,
+  `gicon.goh`/`glogo.goh` Bilddaten.
 - Einstieg in den Quelltext: Der Kopf von `mobahn.goc` erklärt Aufbau und Ablauf
   am Beispiel „Gleis ansetzen“.
-- Neues Gleisstück oder System: siehe Kopf von `gtrack.goh`.
+- Neues Gleisstück oder System: siehe Kopf von `gtrack.goc`.
 - `tools/make_icon.py` erzeugt die Symbole, `tools/pruefe_tasten.py` prüft die
   unterstrichenen Buchstaben der Menüs.
 - Kennung MOBA, Dokumente MOBD, Hersteller-ID 16506.
@@ -133,6 +141,9 @@ mkmf && pmake depend
 pmake mobahn.geo mobahnec.geo
 ```
 
+- **1.1.1** – `.goh`-nach-`.goc`-Umbau auf 1.1 übertragen: Implementierung in
+  neun eigenen Modulen, `.goh` nur noch Deklarationen, `@method`-Wrapper im
+  Hauptmodul, Verhalten unverändert.
 - **1.1** – sechs neue Gleissysteme: Märklin M-Gleis, Fleischmann Profi-Gleis, Roco
   geoLine, Minitrix, LGB und Rokuhan; Auswahllisten und Stückliste nach Spurweite
   sortiert; Kreuzungen und DKW mit verschieden langen Strängen, links und rechts.
@@ -150,4 +161,4 @@ ihren Inhabern.
 
 ## Echte GeoWrite-Hilfe (25. Dezember 2026)
 
-Aus `hilfe/HILFE-VORSCHLAG.TXT` wurde die compilierte Hilfedatei `fertig/MOBAHNH.000` („Modelleisenbahn Hilfe“) erzeugt (Berkeley-Systemschrift, Umlaute korrekt). Sie gehört nach `USERDATA\HELP`; F1 bzw. das Fragezeichen öffnet sie. Nur eine Sprachfassung mit demselben Langnamen darf dort liegen. In 1.0.1 unverändert übernommen.
+Aus `hilfe/HILFE-VORSCHLAG.TXT` wurde die compilierte Hilfedatei `fertig/MOBAHNH.000` („Modelleisenbahn Hilfe“) erzeugt (Berkeley-Systemschrift, Umlaute korrekt). Sie gehört nach `USERDATA\HELP`; F1 bzw. das Fragezeichen öffnet sie. Nur eine Sprachfassung mit demselben Langnamen darf dort liegen. In 1.1.1 unverändert übernommen.

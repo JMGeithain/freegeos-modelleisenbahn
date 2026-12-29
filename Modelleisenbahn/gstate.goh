@@ -1,0 +1,63 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Modelleisenbahn 1.1.2 fuer FreeGEOS
+ *  DATEI:     gstate.goh  -  gemeinsamer Zustand (Prozess-Thread)
+ *
+ *  Nur Deklarationen (Umbau 1.0.2, Muster Notensatz 2.0.1):
+ *  Definiert wird der Zustand einmal im Hauptmodul mobahn.goc,
+ *  damit Methoden (Kernel-Dispatch) und direkte Aufrufe aus
+ *  den Modulen dieselbe Kopie sehen. Statische Variablen je
+ *  Modul gaebe es sonst in mehreren Kopien.
+ *
+ *  SPDX-License-Identifier: Apache-2.0
+ *  2026 (c) Johannes Moeller, Syhra
+ *
+ ***********************************************************************/
+
+#ifndef GSTATE_GOH
+#define GSTATE_GOH
+
+extern const byte colorRgbTable[COLOR_COUNT][3];
+
+extern optr  activeBody;
+extern optr  undoLastObject;
+extern word  activeScale;
+
+extern word  currentTool;
+extern Boolean toolSwitching;
+
+extern word  currentSystem;
+extern word  currentPiece;
+extern word  chosenAttachEnd;
+extern word  curveAttachEnd;
+extern word  minimumRadiusMm;
+
+extern word  snapGridMm;
+extern word  visibleGridMm;
+extern word  planOptions;
+
+extern word  chosenCategory;
+extern word  chosenSymbolId;
+extern word  chosenSymbolWidthMm;
+extern word  chosenSymbolDepthMm;
+extern word  chosenSymbolRotation;
+
+/* Ergebnis von CollectOpenEnds(): offene Gleisenden und Zaehler */
+extern OpenTrackEnd openEnds[OPEN_END_MAX];
+extern word  openEndCount;
+extern word  jointCount;
+extern word  pieceCounts[SYSTEM_MAX][PIECE_MAX];
+extern word  flexCounts[SYSTEM_MAX];         /* Flexgleise je Spurweite ... */
+extern dword flexLengthsMm[SYSTEM_MAX];           /* ... und ihre Laenge in mm */
+extern word  flexMinimumRadiusMm;
+extern dword trackLengthMm;
+extern word  symbolCounts[SYMBOL_MAX];
+
+/* hier geht es mit "Anfuegen" weiter */
+extern FixedPoint   lastEndPosition;
+extern FixedPoint   lastEndDirection;
+extern byte  lastGauge;
+extern Boolean haveLastEnd;
+extern FixedPoint   freeTrackDirection;
+
+#endif

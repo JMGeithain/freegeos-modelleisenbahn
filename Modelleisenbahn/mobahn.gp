@@ -1,6 +1,6 @@
 ##############################################################################
 #
-#  PROJEKT:   Modelleisenbahn 1.0.1 fuer FreeGEOS
+#  PROJEKT:   Modelleisenbahn 1.1.2 fuer FreeGEOS
 #  DATEI:     mobahn.gp  -  Geode-Parameter fuer den GLUE-Linker
 #
 ##############################################################################

@@ -1,0 +1,94 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Modelleisenbahn 1.1.2 fuer FreeGEOS
+ *  DATEI:     gclasses.goh  -  Klassen des Programms
+ *
+ *  Nur Deklarationen (Umbau 1.0.2, Muster Notensatz 2.0.1):
+ *  Die @method-Wrapper stehen alle im Hauptmodul mobahn.goc
+ *  (@classdecl auch nur dort, wo die Objekte definiert sind),
+ *  die Methoden-Koerper als gewoehnliche Funktionen in den
+ *  Modulen. @method derselben Klasse ueber mehrere .goc zu
+ *  verteilen wuerde je eine Klassenkopie erzeugen, von denen
+ *  nur eine bindet - darum diese Aufteilung.
+ *
+ *  SPDX-License-Identifier: Apache-2.0
+ *  2026 (c) Johannes Moeller, Syhra
+ *
+ ***********************************************************************/
+
+#ifndef GCLASSES_GOH
+#define GCLASSES_GOH
+
+/* Prozess: nimmt alle Befehle aus Menue und Leiste "Anlage" an */
+@class GProcessClass, GenProcessClass;
+    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_TOOL;
+    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_SYSTEM;
+    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_PIECE;
+    @message void MSG_GP_PIECE_QUERY(optr list = cx:dx, word item = bp);
+    @message void MSG_GP_OPEN_TRACK();          /* Knopf "Gleise..." */
+    @message void MSG_GP_TURN();                /* "Wenden" */
+    @message void MSG_GP_APPEND();              /* "Anfuegen" */
+    @message void MSG_GP_CUSTOM_STR();          /* Dialog "Gleis nach Mass" */
+    @message void MSG_GP_CUSTOM_CUR();
+    @message void MSG_GP_OVAL();                /* Dialog "Oval einsetzen" */
+    @message void MSG_GP_BOARD_APPLY();         /* Dialog "Platte nach Mass" */
+    @message void MSG_GP_SLOPE();               /* Dialog "Steigung berechnen" */
+    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_SNAP;
+    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_GRID;
+    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_SCALE;
+    @message (GEN_BOOLEAN_GROUP_APPLY_MSG) MSG_GP_SET_OPTS;
+    @message (GEN_VALUE_APPLY_MSG) MSG_GP_SET_MINR;
+    @message void MSG_GP_LIST_UPDATE();         /* Dialog "Stueckliste" */
+    @message void MSG_GP_LIST_INSERT();
+    @message void MSG_GP_OPEN_LIST();           /* Knopf "Stueckliste..." */
+    @message void MSG_GP_OPEN_SYM();            /* Knopf "Gebaeude..." */
+    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_CATEGORY;
+    @message void MSG_GP_SYM_QUERY(optr list = cx:dx, word item = bp);
+    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GP_SET_SYMBOL;
+    @message (GEN_VALUE_APPLY_MSG) MSG_GP_SET_ROT;
+    @message (GEN_VALUE_APPLY_MSG) MSG_GP_SET_SYM_W;
+    @message (GEN_VALUE_APPLY_MSG) MSG_GP_SET_SYM_H;
+    @message void MSG_GP_SYNC_UI();             /* Anzeige nach dem Dokument stellen */
+@endc;
+
+/* Dokument (laeuft im Prozess-Thread) */
+@class GDocumentClass, GenDocumentClass;
+@endc;
+
+/* Fenster eines Dokuments: blendet die Lineale ein und aus */
+@class GDisplayClass, GenDisplayClass;
+    @message void MSG_GD_UPDATE_RULERS(word attrs = cx);
+@endc;
+
+/* Zeichenblatt: GrObjBody mit den Werkzeugen der Leiste "Anlage". Massstab
+ * und Gleissystem stehen als Objektvariablen im Blatt und damit in der
+ * Dokumentdatei. */
+@class GBodyClass, GrObjBodyClass;
+    @instance word GBI_scale = DEFAULT_SCALE;
+    @instance word GBI_system = DEFAULT_SYSTEM;
+@endc;
+
+/* Werkzeugkopf: merkt, wenn der Benutzer ein GeoDraw-Werkzeug waehlt */
+@class GHeadClass, GrObjHeadClass;
+@endc;
+
+/* Vorschau in den Fenstern "Gleise" und "Gebaeude und Landschaft" */
+@class GPrevClass, VisContentClass;
+    /* Gleis:   sym = System * 256 + Stueck, w = Ende, das anschliesst
+     * Gebaeude: sym = Nummer, w und h = Laenge und Breite in mm */
+    @message void MSG_GV_SHOW(word sym = cx, word w = dx, word h = bp);
+    @instance Boolean GVI_track = FALSE;        /* TRUE: zeigt Gleise */
+    @instance word GVI_sym = 0;
+    @instance word GVI_w = 0;
+    @instance word GVI_h = 0;
+@endc;
+
+/* Steuerung fuer eine Werkzeuggruppe der Leiste "Anlage" (gctrl.goh) */
+@class GPlanControlClass, GenControlClass;
+    @message void MSG_GPC_SHOW_TOOL(word tool = cx);    /* Knopf ein/aus */
+    @message void MSG_GPC_SHOW_SYSTEM(word sys = cx);   /* Liste stellen */
+    @instance word GPCI_tool = TOOL_NONE;          /* welches Werkzeug TOOL_... */
+    @default GI_states = @default | GS_ENABLED;
+@endc;
+
+#endif

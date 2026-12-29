@@ -1,0 +1,258 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Modelleisenbahn 1.1.2 fuer FreeGEOS
+ *  DATEI:     gmath.goc  -  Rechnen: Modellmasse <-> Punkte, Laengen,
+ *                           Zahlen als Text
+ *
+ *  SPDX-License-Identifier: Apache-2.0
+ *  2026 (c) Johannes Moeller, Syhra
+ *
+ ***********************************************************************/
+
+@include <stdapp.goh>
+@include <spool.goh>
+@include <grobj.goh>
+@include <ruler.goh>
+@include <impex.goh>
+@include <spell.goh>
+@include <Objects/splineC.goh>
+@include <Objects/bitmapC.goh>
+@include <Objects/colorC.goh>
+@include <Objects/styles.goh>
+@include <Objects/vTextC.goh>
+@include <Objects/Text/tCtrlC.goh>
+@include <Objects/gViewCC.goh>
+@include <Objects/gEditCC.goh>
+@include <Objects/gToolCC.goh>
+@include <Objects/gDCtrlC.goh>
+#include <vm.h>
+#include <chunkarr.h>
+#include <token.h>
+#include <uDialog.h>
+#include <input.h>
+#include <char.h>
+#include <initfile.h>
+#include <Ansi/string.h>
+
+@include "gtypes.goh"
+@include "gclasses.goh"
+@include "gstate.goh"
+@include "gmath.goh"
+@include "gtrack.goh"
+@include "gsym.goh"
+@include "gobj.goh"
+@include "gliste.goh"
+@include "gtool.goh"
+@include "gcmd.goh"
+@include "gctrl.goh"
+@include "gdoc.goh"
+
+
+#pragma code_seg("MathCode")
+
+/* 1 mm auf dem Papier = 2,834646 Punkt, mal 65536 */
+#define POINTS_PER_MM   185771L
+
+/***********************************************************************
+ *              PtFromU / UFromPt
+ ***********************************************************************
+ * ZWECK:       Laenge am Modell auf das Blatt umrechnen und zurueck.
+ *              Gleise sind auf Zehntel genau, darum wird in
+ *              U = 1/100 Millimeter gerechnet (188,3 mm = 18830 U).
+ * VORGEHEN:    U / (100 * Massstab) = Papier-mm. Ganzer Teil und Rest
+ *              werden getrennt umgerechnet, damit 32 Bit reichen und bei
+ *              langen Strecken nichts verlorengeht.
+ ***********************************************************************/
+WWFixedAsDWord
+PtFromU(sdword valueU) {
+    sdword scaleDivisor = (sdword) activeScale * 100, quotient, remainder;
+    Boolean negative = valueU < 0;
+
+    if (negative) valueU = -valueU;
+    quotient = valueU / scaleDivisor;
+    remainder = valueU % scaleDivisor;
+    quotient = quotient * POINTS_PER_MM + (remainder * POINTS_PER_MM + scaleDivisor / 2) / scaleDivisor;
+    return negative ? -quotient : quotient;
+}
+
+sdword
+UFromPt(WWFixedAsDWord points) {
+    sdword scaleDivisor = (sdword) activeScale * 100, pointsValue = (sdword) points, quotient, remainder;
+    Boolean negative = pointsValue < 0;
+
+    if (negative) pointsValue = -pointsValue;
+    quotient = pointsValue / POINTS_PER_MM;
+    remainder = pointsValue % POINTS_PER_MM;
+    quotient = quotient * scaleDivisor + (remainder * scaleDivisor + POINTS_PER_MM / 2) / POINTS_PER_MM;
+    return negative ? -quotient : quotient;
+}
+
+/* dasselbe fuer ganze Millimeter (Platten, Gebaeude, Masse) */
+WWFixedAsDWord
+PtFromMm(sdword millimeters) {
+    return PtFromU(millimeters * 100);
+}
+
+sdword
+MmFromPt(WWFixedAsDWord points) {
+    sdword valueU = UFromPt(points);
+
+    return (valueU < 0) ? -((-valueU + 50) / 100) : (valueU + 50) / 100;
+}
+
+/* auf ein Vielfaches des Fangrasters runden (millimeters) */
+sdword
+SnapMm(sdword millimeters) {
+    sdword snapStepMm = snapGridMm;
+
+    if (millimeters < 0) return -(((-millimeters + snapStepMm / 2) / snapStepMm) * snapStepMm);
+    return ((millimeters + snapStepMm / 2) / snapStepMm) * snapStepMm;
+}
+
+/* Betrag. WWFixedAsDWord ist ohne Vorzeichen, die Werte darin haben aber
+ * eins; darum stehen ueberall die Umwandlungen nach (sdword). */
+WWFixedAsDWord
+AbsoluteFixed(WWFixedAsDWord value) {
+    return ((sdword) value < 0) ? -(sdword) value : value;
+}
+
+/***********************************************************************
+ *              VectorLength
+ ***********************************************************************
+ * ZWECK:       Laenge des Vektors (dx, dy).
+ * VORGEHEN:    Quadrate wuerden 16.16 sprengen. Deshalb: groessere Seite
+ *              mal Wurzel aus 1 + (kleinere/groessere)^2. Bei waag-
+ *              rechten und senkrechten Strecken ist das Ergebnis genau.
+ * HINWEIS:     GrSqrRootWWFixed liefert fuer Zahlen unter 2 immer 1.
+ *              Darum erst mal 4096 nehmen und die Wurzel durch 64 teilen.
+ ***********************************************************************/
+WWFixedAsDWord
+VectorLength(WWFixedAsDWord dx, WWFixedAsDWord dy) {
+    WWFixedAsDWord largerComponent = AbsoluteFixed(dx), smallerComponent = AbsoluteFixed(dy), ratio;
+
+    if (largerComponent < smallerComponent) { ratio = largerComponent; largerComponent = smallerComponent; smallerComponent = ratio; }
+    if (smallerComponent == 0) return largerComponent;
+    ratio = GrUDivWWFixed(smallerComponent, largerComponent);
+    ratio = MakeWWFixed(1) + GrMulWWFixed(ratio, ratio);            /* 1 bis 2 */
+    return GrMulWWFixed(largerComponent, GrSqrRootWWFixed(ratio << 12) >> 6);
+}
+
+/* Skalarprodukt. Hat secondVector die Laenge 1, ist es die Laenge des Schattens von
+ * firstVector auf secondVector - so werden Lage und Abstand an Gleisen gemessen. */
+WWFixedAsDWord
+DotProduct(FixedPoint *firstVector, FixedPoint *secondVector) {
+    return GrMulWWFixed(firstVector->x, secondVector->x) + GrMulWWFixed(firstVector->y, secondVector->y);
+}
+
+/* Punkt resultPoint = startPoint + distance * direction: von startPoint aus die Strecke distance in Richtung direction gehen */
+void
+PointAlong(FixedPoint *resultPoint, FixedPoint *startPoint, FixedPoint *direction, WWFixedAsDWord distance) {
+    resultPoint->x = startPoint->x + GrMulWWFixed(direction->x, distance);
+    resultPoint->y = startPoint->y + GrMulWWFixed(direction->y, distance);
+}
+
+/***********************************************************************
+ *              RotateVector
+ ***********************************************************************
+ * ZWECK:       Vektor vector um die Richtung rotation drehen: resultVector = vector * rotation, gerechnet
+ *              wie mit komplexen Zahlen. d hat die Laenge 1.
+ * HINWEIS:     vector darf auch ein Paar ganzer Zahlen (U) sein, das Ergebnis
+ *              ist dann ebenfalls in U: Das Produkt mit einer 16.16-Zahl
+ *              kommt schon richtig geteilt aus GrMulWWFixed.
+ ***********************************************************************/
+void
+RotateVector(FixedPoint *resultVector, FixedPoint *vector, FixedPoint *rotation) {
+    WWFixedAsDWord x = vector->x, y = vector->y;          /* resultVector darf gleich vector sein */
+
+    resultVector->x = GrMulWWFixed(x, rotation->x) - GrMulWWFixed(y, rotation->y);
+    resultVector->y = GrMulWWFixed(x, rotation->y) + GrMulWWFixed(y, rotation->x);
+}
+
+/* Richtung, die fast die Laenge 1 hat, genau auf 1 bringen. Sonst wuerden
+ * sich kleine Fehler ueber viele Gleise hinweg aufaddieren.
+ * Naeherung: 1/Wurzel(m) = (3 - m) / 2 fuer m nahe 1 */
+void
+RenormalizeDirection(FixedPoint *direction) {
+    WWFixedAsDWord correctionFactor = (sdword) (MakeWWFixed(3) - DotProduct(direction, direction)) / 2;
+
+    direction->x = GrMulWWFixed(direction->x, correctionFactor);
+    direction->y = GrMulWWFixed(direction->y, correctionFactor);
+}
+
+/***********************************************************************
+ *              Zahlen als Text
+ ***********************************************************************
+ * Alle Funktionen haengen an p an und geben das neue Ende zurueck, so
+ * lassen sie sich aneinanderreihen.
+ ***********************************************************************/
+/* Text anhaengen */
+char *
+AppendText(char *textEnd, const char *sourceText) {
+    while (*sourceText) *textEnd++ = *sourceText++;
+    *textEnd = 0;
+    return textEnd;
+}
+
+/* ganze Zahl mit mindestens minDigits Stellen (vorn Nullen). Die Ziffern
+ * entstehen von hinten, darum der Zwischenspeicher. */
+char *
+AppendNumber(char *textEnd, dword number, word minDigits) {
+    char  textBuffer[12];
+    word  digitCount = 0;
+
+    do {
+        textBuffer[digitCount++] = '0' + (char) (number % 10);
+        number /= 10;
+    } while (number || digitCount < minDigits);
+    while (digitCount) *textEnd++ = textBuffer[--digitCount];
+    *textEnd = 0;
+    return textEnd;
+}
+
+/* Millimeter aus U: 18830 -> "188,3", 36000 -> "360", 23907 -> "239,07" */
+char *
+AppendMillimetersFromU(char *textEnd, sdword valueU) {
+    if (valueU < 0) { *textEnd++ = '-'; valueU = -valueU; }
+    textEnd = AppendNumber(textEnd, valueU / 100, 1);
+    valueU %= 100;
+    if (!valueU) return textEnd;
+    *textEnd++ = ',';
+    if (valueU % 10) return AppendNumber(textEnd, valueU, 2);
+    return AppendNumber(textEnd, valueU / 10, 1);
+}
+
+/* Meter mit zwei Stellen: 3450 millimeters -> "3,45" */
+char *
+AppendMeters(char *textEnd, dword millimeters) {
+    millimeters = (millimeters + 5) / 10;
+    textEnd = AppendNumber(textEnd, millimeters / 100, 1);
+    *textEnd++ = ',';
+    return AppendNumber(textEnd, millimeters % 100, 2);
+}
+
+/* Zentimeter: 1205 millimeters -> "120,5" */
+char *
+AppendCentimeters(char *textEnd, dword millimeters) {
+    textEnd = AppendNumber(textEnd, millimeters / 10, 1);
+    if (millimeters % 10) {
+        *textEnd++ = ',';
+        textEnd = AppendNumber(textEnd, millimeters % 10, 1);
+    }
+    return textEnd;
+}
+
+/* Feld fieldIndex einer mit | getrennten Textliste anhaengen */
+char *
+AppendListField(char *textEnd, optr textList, word fieldIndex) {
+    char *sourceText;
+
+    MemLock(OptrToHandle(textList));
+    sourceText = LMemDeref(textList);
+    while (fieldIndex && *sourceText) if (*sourceText++ == '|') fieldIndex--;
+    while (*sourceText && *sourceText != '|') *textEnd++ = *sourceText++;
+    *textEnd = 0;
+    MemUnlock(OptrToHandle(textList));
+    return textEnd;
+}
+
+#pragma code_seg()

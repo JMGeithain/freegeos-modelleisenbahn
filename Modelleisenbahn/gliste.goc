@@ -1,0 +1,212 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Modelleisenbahn 1.1.2 fuer FreeGEOS
+ *  DATEI:     gliste.goc  -  Stueckliste, Pruefung, Massstab umrechnen
+ *
+ *  SPDX-License-Identifier: Apache-2.0
+ *  2026 (c) Johannes Moeller, Syhra
+ *
+ ***********************************************************************/
+
+@include <stdapp.goh>
+@include <spool.goh>
+@include <grobj.goh>
+@include <ruler.goh>
+@include <impex.goh>
+@include <spell.goh>
+@include <Objects/splineC.goh>
+@include <Objects/bitmapC.goh>
+@include <Objects/colorC.goh>
+@include <Objects/styles.goh>
+@include <Objects/vTextC.goh>
+@include <Objects/Text/tCtrlC.goh>
+@include <Objects/gViewCC.goh>
+@include <Objects/gEditCC.goh>
+@include <Objects/gToolCC.goh>
+@include <Objects/gDCtrlC.goh>
+#include <vm.h>
+#include <chunkarr.h>
+#include <token.h>
+#include <uDialog.h>
+#include <input.h>
+#include <char.h>
+#include <initfile.h>
+#include <Ansi/string.h>
+
+@include "gtypes.goh"
+@include "gclasses.goh"
+@include "gstate.goh"
+@include "gmath.goh"
+@include "gtrack.goh"
+@include "gsym.goh"
+@include "gobj.goh"
+@include "gliste.goh"
+@include "gtool.goh"
+@include "gcmd.goh"
+@include "gctrl.goh"
+@include "gdoc.goh"
+
+/* Objekte und Texte aus dem Hauptmodul (mobahn.goc, gplan.goh) */
+@extern chunk StrGauges;
+@extern chunk StrList;
+@extern chunk StrSyms;
+@extern chunk StrSystems;
+
+
+#pragma code_seg("ListCode")
+
+/***********************************************************************
+ *              BuildPartsList
+ ***********************************************************************
+ * ZWECK:       Stueckliste als Text zusammenstellen: Gleise je System mit
+ *              Artikelnummer, Flexgleis, Gebaeude und Zubehoer, dazu eine
+ *              kurze Pruefung des Gleisplans.
+ * PARAMETER:   out   Puffer
+ *              max   Groesse des Puffers
+ * VORGEHEN:    CollectOpenEnds() zaehlt alles; hier wird es nur aufgeschrieben.
+ *              Zeilen, die nicht mehr in den Puffer passen, fallen weg.
+ ***********************************************************************/
+#define HAS_ROOM_FOR(needed) (textEnd - outputBuffer <= (int) (bufferSize - (needed)))
+
+/* "  12 x " am Zeilenanfang */
+static char * _near
+AppendCount(char *textEnd, word count)
+{
+    textEnd = AppendText(textEnd, "  ");
+    textEnd = AppendNumber(textEnd, count, 1);
+    return AppendText(textEnd, " x ");
+}
+
+/* Lagen, an denen zwei offene Enden sich fast treffen (bis 15 mm) */
+static word _near
+CountGaps(void)
+{
+    WWFixedAsDWord tolerance = PtFromMm(15);
+    word i, secondIndex, gapCount = 0;
+
+    for (i = 0; i < openEndCount; i++)
+        for (secondIndex = i + 1; secondIndex < openEndCount; secondIndex++)
+            if (openEnds[i].gauge == openEnds[secondIndex].gauge &&
+                AbsoluteFixed(openEnds[i].position.x - openEnds[secondIndex].position.x) <= tolerance &&
+                AbsoluteFixed(openEnds[i].position.y - openEnds[secondIndex].position.y) <= tolerance &&
+                (sdword) DotProduct(&openEnds[i].direction, &openEnds[secondIndex].direction) < 0) gapCount++;
+    return gapCount;
+}
+
+void
+BuildPartsList(char *outputBuffer, word bufferSize) {
+    char  *textEnd = outputBuffer;
+    word   systemIndex, orderIndex, i, pieceIndex = 0;
+    Boolean anyPieces;
+
+    CollectOpenEnds();
+    textEnd = AppendListField(textEnd, @StrList, 0);               /* "Gleise" */
+    textEnd = AppendText(textEnd, "\r");
+    for (orderIndex = 0; orderIndex < SYSTEM_COUNT; orderIndex++) {
+        systemIndex = systemDisplayOrder[orderIndex];
+        anyPieces = FALSE;
+        for (i = 0; i < trackSystems[systemIndex].pieceCount; i++) {
+            if (!pieceCounts[systemIndex][i] || !HAS_ROOM_FOR(300)) continue;
+            if (!anyPieces) {                         /* Zwischentitel */
+                textEnd = AppendListField(textEnd, @StrSystems, systemIndex);
+                textEnd = AppendText(textEnd, "\r");
+                anyPieces = TRUE;
+            }
+            textEnd = AppendCount(textEnd, pieceCounts[systemIndex][i]);
+            textEnd = AppendPieceDescription(textEnd, systemIndex, i);
+            textEnd = AppendText(textEnd, "\r");
+            pieceIndex++;
+        }
+    }
+    for (i = 0; i < GAUGE_COUNT; i++) {
+        if (!flexCounts[i] || !HAS_ROOM_FOR(300)) continue;
+        textEnd = AppendListField(textEnd, @StrList, 1);           /* "Flexgleis Spur " */
+        textEnd = AppendListField(textEnd, @StrGauges, i);
+        textEnd = AppendText(textEnd, ": ");
+        textEnd = AppendMeters(textEnd, flexLengthsMm[i]);
+        textEnd = AppendListField(textEnd, @StrList, 2);           /* " m in " */
+        textEnd = AppendNumber(textEnd, flexCounts[i], 1);
+        textEnd = AppendListField(textEnd, @StrList, 3);           /* " Stuecken" */
+        textEnd = AppendText(textEnd, "\r");
+        pieceIndex++;
+    }
+    if (pieceIndex) {
+        textEnd = AppendListField(textEnd, @StrList, 4);           /* "Strecke zusammen: " */
+        textEnd = AppendMeters(textEnd, trackLengthMm);
+        textEnd = AppendText(textEnd, " m\r");
+    } else {
+        textEnd = AppendListField(textEnd, @StrList, 5);           /* "Noch keine Gleise." */
+        textEnd = AppendText(textEnd, "\r");
+    }
+
+    anyPieces = FALSE;
+    for (i = 0; i < CATALOG_COUNT; i++) {
+        if (!symbolCounts[i] || !HAS_ROOM_FOR(250)) continue;
+        if (!anyPieces) {
+            textEnd = AppendText(textEnd, "\r");
+            textEnd = AppendListField(textEnd, @StrList, 6);       /* "Gebaeude und Zubehoer" */
+            textEnd = AppendText(textEnd, "\r");
+            anyPieces = TRUE;
+        }
+        textEnd = AppendCount(textEnd, symbolCounts[i]);
+        textEnd = AppendListField(textEnd, @StrSyms, i);
+        textEnd = AppendText(textEnd, "\r");
+    }
+    if (!pieceIndex) return;
+
+    textEnd = AppendText(textEnd, "\r");
+    textEnd = AppendListField(textEnd, @StrList, 7);               /* "Pruefung" */
+    textEnd = AppendText(textEnd, "\r  ");
+    textEnd = AppendNumber(textEnd, jointCount, 1);
+    textEnd = AppendListField(textEnd, @StrList, 8);               /* " Verbindungen, " */
+    textEnd = AppendNumber(textEnd, openEndCount, 1);
+    textEnd = AppendListField(textEnd, @StrList, 9);               /* " offene Gleisenden" */
+    pieceIndex = CountGaps();
+    if (pieceIndex) {
+        textEnd = AppendText(textEnd, "\r  ");
+        textEnd = AppendNumber(textEnd, pieceIndex, 1);
+        textEnd = AppendListField(textEnd, @StrList, 10);          /* " fast geschlossene Luecken" */
+    }
+    if (flexMinimumRadiusMm != 0xffff) {
+        textEnd = AppendText(textEnd, "\r  ");
+        textEnd = AppendListField(textEnd, @StrList, 11);          /* "Kleinster Flexgleis-Radius: " */
+        textEnd = AppendNumber(textEnd, flexMinimumRadiusMm, 1);
+        textEnd = AppendText(textEnd, " mm");
+        if (flexMinimumRadiusMm < minimumRadiusMm) textEnd = AppendListField(textEnd, @StrList, 12);
+    }
+}
+
+/***********************************************************************
+ *              RescaleAllObjects
+ ***********************************************************************
+ * ZWECK:       Den vorhandenen Gleisplan auf einen neuen Massstab
+ *              bringen: 1:20 -> 1:10 macht alles auf dem Blatt doppelt
+ *              so gross.
+ * PARAMETER:   fromScale, toScale  alter und neuer Massstab
+ * VORGEHEN:    Mitte jedes Objekts und seine Groesse mal fromScale/toScale. Texte
+ *              behalten ihre Schrift und werden nur verschoben.
+ ***********************************************************************/
+void
+RescaleAllObjects(word fromScale, word toScale) {
+    GrObjAnchoredScaleData scaleData;
+    FixedPoint center;
+    WWFixedAsDWord scaleFactor = GrUDivWWFixed(MakeWWFixed(fromScale), MakeWWFixed(toScale));
+    optr object;
+
+    Deselect();
+    @call process::MSG_GEN_PROCESS_UNDO_IGNORE_ACTIONS(FALSE);
+    FixedAsDWord(scaleData.GOASD_scale.GOSD_xScale) = scaleFactor;
+    FixedAsDWord(scaleData.GOASD_scale.GOSD_yScale) = scaleFactor;
+    scaleData.GOASD_scaleAnchor = HANDLE_CENTER;
+    for (object = FirstChild(activeBody, FALSE); object; object = NextChild(object)) {
+        GetCenter(object, &center);
+        center.x = GrMulWWFixed(center.x, scaleFactor);
+        center.y = GrMulWWFixed(center.y, scaleFactor);
+        if (!IsClass(object, (ClassStruct *) &TextGuardianClass))
+            @call object::MSG_GO_SCALE(&scaleData);
+        SetCenter(object, &center);
+    }
+    @call process::MSG_GEN_PROCESS_UNDO_ACCEPT_ACTIONS();
+}
+
+#pragma code_seg()

@@ -1,182 +1,26 @@
 /***********************************************************************
  *
- *  PROJEKT:   Modelleisenbahn 1.1 fuer FreeGEOS
- *  DATEI:     gctrl.goh  -  Steuerungen fuer die Werkzeuggruppen Gleis,
- *                           Flexgleis, Platte, Gebaeude, Mass, Stueckliste
+ *  PROJEKT:   Modelleisenbahn 1.1.2 fuer FreeGEOS
+ *  DATEI:     gctrl.goh  -  Schnittstelle: Steuerungen fuer die Werkzeuggruppen der Leiste "Anlage"
  *
- *  Alle Gruppen benutzen dieselbe Klasse GPlanControlClass; GPCI_tool
- *  sagt, welche es ist. GenControlClass baut daraus die Knoepfe, sobald
- *  die Gruppe in einer sichtbaren Leiste steht, und merkt sich, welche
- *  Teile der Benutzer ausgeblendet hat.
- *
- *  NEUE GRUPPE: Baustein und Steuerung in gplan.goh, eine Zeile in
- *  MSG_GEN_CONTROL_GET_INFO hier, Eintraege in GDToolGroupList (gdraw.goh)
- *  und in der Liste SELF_LOAD_OPTIONS (mobahn.goc).
+ *  Nur Deklarationen (Umbau 1.0.2, Muster Notensatz 2.0.1):
+ *  Die Implementierung steht in gctrl.goc als eigene
+ *  Uebersetzungseinheit. Gemeinsamer Zustand: gstate.goh,
+ *  Klassen: gclasses.goh, Konstanten/Typen: gtypes.goh.
  *
  *  SPDX-License-Identifier: Apache-2.0
  *  2026 (c) Johannes Moeller, Syhra
  *
  ***********************************************************************/
 
-#pragma code_seg("CtrlCode")
+#ifndef GCTRL_GOH
+#define GCTRL_GOH
 
-/* Teile einer Gruppe, je ein Bit in der Reihenfolge der Leiste */
-#define PART_TOOL     0x0001      /* Bildknopf des Werkzeugs */
-#define PART_SECOND    0x0002      /* beim Gleis: Liste der Spurweiten */
-#define PART_THIRD    0x0004      /* beim Gleis: Knopf "Gleise..." */
-#define PART_FOURTH    0x0008      /* beim Gleis: Wenden */
-#define PART_FIFTH    0x0010      /* beim Gleis: Anfuegen */
-#define PART_SYSTEM   PART_SECOND
 
-/* Teile in der Reihenfolge, in der sie in der Leiste stehen */
-static const GenControlChildInfo trackChildren[] = {
-    { OptrToChunk(@GTTrackTool), PART_TOOL, GCCF_IS_DIRECTLY_A_FEATURE },
-    { OptrToChunk(@GTTrackSystem), PART_SECOND, GCCF_IS_DIRECTLY_A_FEATURE },
-    { OptrToChunk(@GTTrackButton), PART_THIRD, GCCF_IS_DIRECTLY_A_FEATURE },
-    { OptrToChunk(@GTTrackTurn), PART_FOURTH, GCCF_IS_DIRECTLY_A_FEATURE },
-    { OptrToChunk(@GTTrackAppend), PART_FIFTH, GCCF_IS_DIRECTLY_A_FEATURE } };
-static const GenControlChildInfo flexChildren[] = {
-    { OptrToChunk(@GTFlexTool), PART_TOOL, GCCF_IS_DIRECTLY_A_FEATURE } };
-static const GenControlChildInfo boardChildren[] = {
-    { OptrToChunk(@GTBoardTool), PART_TOOL, GCCF_IS_DIRECTLY_A_FEATURE } };
-static const GenControlChildInfo symbolChildren[] = {
-    { OptrToChunk(@GTSymbolTool), PART_TOOL, GCCF_IS_DIRECTLY_A_FEATURE },
-    { OptrToChunk(@GTSymbolButton), PART_SECOND, GCCF_IS_DIRECTLY_A_FEATURE } };
-static const GenControlChildInfo dimensionChildren[] = {
-    { OptrToChunk(@GTDimTool), PART_TOOL, GCCF_IS_DIRECTLY_A_FEATURE } };
-static const GenControlChildInfo listChildren[] = {
-    { OptrToChunk(@GTListButton), PART_TOOL, GCCF_IS_DIRECTLY_A_FEATURE } };
+/* Dienste und Methoden-Koerper dieses Moduls (gctrl.goc) */
+void CtrlGenControlGetInfo(GPlanControlInstance *pself, optr oself, word message, GenControlBuildInfo *info);
+void CtrlGenControlTweakDuplicatedToolboxUi(GPlanControlInstance *pself, optr oself, word message, MemHandle toolBlock, WordFlags toolboxFeatures);
+void CtrlShowTool(GPlanControlInstance *pself, optr oself, word message, word tool);
+void CtrlShowSystem(GPlanControlInstance *pself, optr oself, word message, word sys);
 
-/* dieselben Teile mit Namen fuer "Werkzeugleisten einrichten".
- * Achtung: Die Reihenfolge muss den Bits entsprechen, PART_TOOL zuerst;
- * sonst entfernt GenControlClass beim Ausblenden das falsche Teil. */
-static const GenControlFeaturesInfo trackFeatures[] = {
-    { OptrToChunk(@GTTrackTool), @GFTool, 0 },
-    { OptrToChunk(@GTTrackSystem), @GFSystem, 0 },
-    { OptrToChunk(@GTTrackButton), @GFChoose, 0 },
-    { OptrToChunk(@GTTrackTurn), @GFTurn, 0 },
-    { OptrToChunk(@GTTrackAppend), @GFAppend, 0 } };
-static const GenControlFeaturesInfo flexFeatures[] = {
-    { OptrToChunk(@GTFlexTool), @GFTool, 0 } };
-static const GenControlFeaturesInfo boardFeatures[] = {
-    { OptrToChunk(@GTBoardTool), @GFTool, 0 } };
-static const GenControlFeaturesInfo symbolFeatures[] = {
-    { OptrToChunk(@GTSymbolTool), @GFTool, 0 },
-    { OptrToChunk(@GTSymbolButton), @GFChoose, 0 } };
-static const GenControlFeaturesInfo dimensionFeatures[] = {
-    { OptrToChunk(@GTDimTool), @GFTool, 0 } };
-static const GenControlFeaturesInfo listFeatures[] = {
-    { OptrToChunk(@GTListButton), @GFChoose, 0 } };
-
-/* Schluessel in GEOS.INI fuer die Wahl des Benutzers */
-static const char keyTrack[] = "planTrack";
-static const char keyFlex[] = "planFlex";
-static const char keyBoard[] = "planBoard";
-static const char keySymbol[] = "planSymbol";
-static const char keyDimension[] = "planDim";
-static const char keyList[] = "planList";
-
-/***********************************************************************
- *              FillControlPart
- ***********************************************************************
- * ZWECK:       Bauplan einer Gruppe eintragen.
- * PARAMETER:   buildInfo   Bauplan fuer GenControlClass
- *              toolBlockHandle  Baustein (Resource) mit den Knoepfen
- *              initFileKey    Schluessel in GEOS.INI
- *              nameObject   Name der Gruppe
- *              children, features, childCount   Teile, ihre Namen und Anzahl
- ***********************************************************************/
-static void _near
-FillControlPart(GenControlBuildInfo *buildInfo, MemHandle toolBlockHandle, const char *initFileKey, optr nameObject,
-         const GenControlChildInfo *children, const GenControlFeaturesInfo *features, word childCount)
-{
-    memset(buildInfo, 0, sizeof(GenControlBuildInfo));
-    buildInfo->GCBI_initFileKey = initFileKey;
-    buildInfo->GCBI_controllerName = nameObject;
-    buildInfo->GCBI_toolBlock = toolBlockHandle;
-    buildInfo->GCBI_toolList = children;
-    buildInfo->GCBI_toolCount = childCount;
-    buildInfo->GCBI_toolFeaturesList = features;
-    buildInfo->GCBI_toolFeaturesCount = childCount;
-    buildInfo->GCBI_toolFeatures = (1 << childCount) - 1;     /* am Anfang alles zeigen */
-}
-
-/* GenControlClass fragt nach dem Bauplan */
-@method GPlanControlClass, MSG_GEN_CONTROL_GET_INFO
-{
-    switch (pself->GPCI_tool) {
-        case TOOL_TRACK: FillControlPart(info, HandleOf(@GTTrackTool), keyTrack, @GNTrack, trackChildren, trackFeatures, 5); break;
-        case TOOL_FLEX: FillControlPart(info, HandleOf(@GTFlexTool), keyFlex, @GNFlex, flexChildren, flexFeatures, 1); break;
-        case TOOL_BOARD: FillControlPart(info, HandleOf(@GTBoardTool), keyBoard, @GNBoard, boardChildren, boardFeatures, 1); break;
-        case TOOL_SYMBOL: FillControlPart(info, HandleOf(@GTSymbolTool), keySymbol, @GNSymbol, symbolChildren, symbolFeatures, 2); break;
-        case TOOL_DIMENSION: FillControlPart(info, HandleOf(@GTDimTool), keyDimension, @GNDim, dimensionChildren, dimensionFeatures, 1); break;
-        case TOOL_LIST: FillControlPart(info, HandleOf(@GTListButton), keyList, @GNList, listChildren, listFeatures, 1); break;
-    }
-}
-
-/* Bildknopf des Werkzeugs tool in der kopierten Gruppe finden */
-static optr _near
-ToolButtonObject(MemHandle toolBlockHandle, word tool)
-{
-    switch (tool) {
-        case TOOL_TRACK:  return ConstructOptr(toolBlockHandle, OptrToChunk(@GTTrackTool));
-        case TOOL_FLEX:   return ConstructOptr(toolBlockHandle, OptrToChunk(@GTFlexTool));
-        case TOOL_BOARD:  return ConstructOptr(toolBlockHandle, OptrToChunk(@GTBoardTool));
-        case TOOL_SYMBOL: return ConstructOptr(toolBlockHandle, OptrToChunk(@GTSymbolTool));
-    }
-    return ConstructOptr(toolBlockHandle, OptrToChunk(@GTDimTool));
-}
-
-static void _near
-PressButton(optr button, Boolean switchOn, word tool)
-{
-    if (switchOn) @call button::MSG_GEN_ITEM_GROUP_SET_SINGLE_SELECTION(tool, FALSE);
-    else    @call button::MSG_GEN_ITEM_GROUP_SET_NONE_SELECTED(FALSE);
-}
-
-/* die Liste der Spurweiten in der kopierten Gruppe einstellen */
-static void _near
-SetSystemListSelection(MemHandle toolBlockHandle, word systemIndex)
-{
-    optr object = ConstructOptr(toolBlockHandle, OptrToChunk(@GTTrackSystem));
-
-    @call object::MSG_GEN_ITEM_GROUP_SET_SINGLE_SELECTION(systemIndex, FALSE);
-}
-
-/***********************************************************************
- *              MSG_GEN_CONTROL_TWEAK_DUPLICATED_TOOLBOX_UI
- ***********************************************************************
- * ZWECK:       Die Gruppe wird gerade in eine Leiste gebaut (beim Start
- *              oder weil der Benutzer sie umsetzt). Die Kopie zeigt noch
- *              die Vorgaben; hier bekommt sie die aktuellen Werte.
- ***********************************************************************/
-@method GPlanControlClass, MSG_GEN_CONTROL_TWEAK_DUPLICATED_TOOLBOX_UI
-{
-    word controlTool = pself->GPCI_tool;
-
-    if (controlTool == TOOL_LIST) return;                    /* hat nur einen Knopf */
-    PressButton(ToolButtonObject(toolBlock, controlTool), controlTool == currentTool, controlTool);
-    if (controlTool == TOOL_TRACK) SetSystemListSelection(toolBlock, currentSystem);
-}
-
-/* ein anderes Werkzeug ist aktiv: Knopf ein- oder ausschalten, falls die
- * Gruppe gerade in einer Leiste steht und der Knopf nicht ausgeblendet ist */
-@method GPlanControlClass, MSG_GPC_SHOW_TOOL
-{
-    TempGenControlInstance *tempInstance = ObjVarFindData(oself, TEMP_GEN_CONTROL_INSTANCE);
-    word controlTool = pself->GPCI_tool;
-
-    if (tempInstance && tempInstance->TGCI_toolBlock && (tempInstance->TGCI_toolboxFeatures & PART_TOOL))
-        PressButton(ToolButtonObject(tempInstance->TGCI_toolBlock, controlTool), controlTool == tool, controlTool);
-}
-
-/* andere Spurweite: Liste in der Leiste nachstellen */
-@method GPlanControlClass, MSG_GPC_SHOW_SYSTEM
-{
-    TempGenControlInstance *tempInstance = ObjVarFindData(oself, TEMP_GEN_CONTROL_INSTANCE);
-
-    if (tempInstance && tempInstance->TGCI_toolBlock && (tempInstance->TGCI_toolboxFeatures & PART_SYSTEM))
-        SetSystemListSelection(tempInstance->TGCI_toolBlock, sys);
-}
-
-#pragma code_seg()
+#endif

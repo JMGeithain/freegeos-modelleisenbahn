@@ -1,0 +1,140 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Modelleisenbahn 1.1.2 fuer FreeGEOS
+ *  DATEI:     gtypes.goh  -  Konstanten und gemeinsame Typen
+ *
+ *  Nur Deklarationen (Umbau 1.0.2, Muster Notensatz 2.0.1):
+ *  Die Implementierung steht in den Modulen gdoc/gmath/gtrack/
+ *  gobj/gsym/gliste/gtool/gcmd/gctrl (.goc), die duennen
+ *  @method-Wrapper im Hauptmodul mobahn.goc. Diese Datei wird
+ *  von jedem Modul eingebunden.
+ *
+ *  SPDX-License-Identifier: Apache-2.0
+ *  2026 (c) Johannes Moeller, Syhra
+ *
+ ***********************************************************************/
+
+#ifndef GTYPES_GOH
+#define GTYPES_GOH
+
+/***********************************************************************
+ *              Konstanten
+ ***********************************************************************/
+#define MANUFACTURER_ID        16506           /* Hersteller-ID von Johannes Moeller */
+#define DOC_TOKEN       "MOBD"          /* Kennung der Gleisplan-Dokumente */
+
+#define PROTOCOL_MAJOR     1               /* Fassung des Dokumentformats */
+#define PROTOCOL_MINOR     0
+
+#define RULER_SIZE      15              /* Breite der Lineale (Bildpunkte) */
+#define DEFAULT_WIDTH       842             /* Vorgabe: DIN A4 quer (Punkte) */
+#define DEFAULT_HEIGHT      595
+#define DEFAULT_MARGIN      36              /* Vorgabe: Rand des Blatts */
+#define DEFAULT_SCALE       10              /* Vorgabe: Zeichnung 1:10 */
+#define DEFAULT_SYSTEM      3               /* Vorgabe: H0 Maerklin C-Gleis */
+
+/* ---- Werkzeuge der Leiste "Anlage" ---- */
+#define TOOL_NONE          0               /* keins: GeoDraw-Werkzeug aktiv */
+#define TOOL_TRACK         1               /* Gleisstueck einsetzen */
+#define TOOL_FLEX          2               /* Flexgleis ziehen */
+#define TOOL_BOARD         3               /* Anlagenplatte aufziehen */
+#define TOOL_SYMBOL        4               /* Gebaeude, Landschaft ... */
+#define TOOL_DIMENSION           5               /* Mass ziehen */
+#define TOOL_LIST          6               /* nur Werkzeuggruppe: Stueckliste */
+
+/* ---- Schalter im Menue Anlage (planOptions) ---- */
+#define OPTION_SNAP         0x0001          /* an offenen Gleisenden anschliessen */
+#define OPTION_ANGLE        0x0002          /* freie Gleise in 15-Grad-Schritten */
+#define OPTION_LABEL        0x0004          /* Artikelnummern anschreiben */
+#define OPTION_COLOR        0x0008          /* Gebaeude farbig */
+#define OPTION_DEFAULT      (OPTION_SNAP | OPTION_ANGLE | OPTION_LABEL | OPTION_COLOR)
+
+/* ---- Marken im Linienattribut (Ganzzahl der Gehrungsgrenze) ----
+ * Der Nachkommateil sagt, was es genau ist. */
+#define MARK_SYMBOL     203             /* erstes Teil eines Gebaeudes: Nummer */
+#define MARK_DIM        205             /* erstes Teil einer Masslinie */
+#define MARK_PIECE      220             /* erstes Ende eines Gleises: System * 256
+                                         * + Nummer des Stuecks */
+#define MARK_FLEX       221             /* erstes Ende eines Flexgleises: Laenge mm */
+#define MARK_END        222             /* weiteres Gleisende: Spurweite, beim
+                                         * Flexgleis + Radius / 4 mm * 16 */
+#define MARK_BOARD      223             /* Anlagenplatte */
+
+/* ---- Farben: Nummern in colorRgbTable[] ---- */
+#define COLOR_NONE          0               /* keine Flaeche */
+#define COLOR_WHITE           1               /* weiss */
+#define COLOR_WOOD          2               /* Holz, Feld */
+#define COLOR_WATER         3               /* Glas */
+#define COLOR_PLANT         4               /* Laub */
+#define COLOR_GRAY          5               /* Beton */
+#define COLOR_DARK          6               /* dunkle Teile */
+#define COLOR_BLACK_PLAN           7               /* schwarz */
+#define COLOR_BEDDING           8               /* Schotter */
+#define COLOR_NARROW_BEDDING        9               /* Bettung der Schmalspur und Spur G */
+#define COLOR_ROOF          10              /* Ziegeldach */
+#define COLOR_STONE         11              /* helle Flaechen, Anlagenplatte */
+#define COLOR_GRASS         12              /* Wiese */
+#define COLOR_DARK_GREEN        13              /* Nadelbaum */
+#define COLOR_LAKE          14              /* Wasser */
+#define COLOR_ROAD          15              /* Asphalt */
+#define COLOR_COUNT          16
+
+#define OPEN_END_MAX          300             /* so viele offene Gleisenden */
+#define SYSTEM_MAX          24              /* Platz fuer Gleissysteme ... */
+#define PIECE_MAX        40              /* ... mit je so vielen Stuecken */
+#define SYMBOL_MAX          64              /* Platz fuer Gebaeude */
+#define SNAP_POINTS         7               /* Fangweite in Punkten auf dem Blatt */
+#define ATTRIBUTE_CHUNK      0x10            /* Attributtabelle in ihrem VM-Block */
+#define PREVIEW_WIDTH          170             /* Groesse der Vorschaubilder */
+#define PREVIEW_HEIGHT          110
+
+/* Linienstaerken in Punkten als 16.16-Zahl: 0x10000 waere 1 Punkt */
+#define HAIRLINE        0x4000          /* 1/4 Punkt: Gebaeude, Masse */
+
+/***********************************************************************
+ *              Typen
+ ***********************************************************************/
+
+/* ein Punkt oder Vektor auf dem Blatt, in Punkten (16.16) */
+typedef struct {
+    WWFixedAsDWord x, y;
+} FixedPoint;
+
+/* ein offenes Gleisende */
+typedef struct {
+    FixedPoint  position;                      /* Lage auf dem Blatt */
+    FixedPoint  direction;                     /* Richtung nach aussen, Laenge 1 */
+    byte gauge;                         /* Spurweite GAUGELEMENT_... */
+} OpenTrackEnd;
+
+/* Linienattribute eines Zeichenobjekts, wie sie die GrObj-Bibliothek
+ * wirklich ablegt. In grobj.goh steht hinter dem Linienstil noch ein
+ * Feld GOBLAE_drawMode, das es in der Bibliothek (grobj.def) nicht gibt;
+ * alles danach waere um ein Byte verschoben. Deshalb die eigene Fassung. */
+typedef struct {
+    StyleSheetElementHeader LA_style;
+    byte           LA_r, LA_g, LA_b;    /* Farbe */
+    LineEnd        LA_end;              /* Linienende LELEMENT_... */
+    LineJoin       LA_join;
+    WWFixed        LA_width;            /* Linienstaerke in Punkten */
+    SystemDrawMask LA_mask;             /* Raster, SDM_0 = keine Linie */
+    LineStyle      LA_lineStyle;
+    WWFixed        LA_miter;            /* Gehrungsgrenze: traegt die Marke */
+    byte           LA_type;             /* GOLAET_BASE */
+    byte           LA_info;             /* Pfeilspitzen */
+    byte           LA_arrowAngle;
+    byte           LA_arrowLength;
+    word           LA_reserved;
+} GLineAttr;
+
+/* Kopfblock (Map-Block) der Dokumentdatei */
+typedef struct {
+    VMBlockHandle  GMB_body;            /* Block mit Zeichenblatt, Attribut-
+                                         * verwalter und Linealen */
+    dword          GMB_width;           /* Blattbreite in Punkten */
+    dword          GMB_height;          /* Blatthoehe in Punkten */
+    PageLayout     GMB_layout;          /* Papierart und Ausrichtung */
+    PCMarginParams GMB_margins;         /* Seitenraender */
+} GMapBlock;
+
+#endif
