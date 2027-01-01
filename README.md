@@ -161,4 +161,4 @@ ihren Inhabern.
 
 ## Echte GeoWrite-Hilfe (25. Dezember 2026)
 
-Aus `hilfe/HILFE-VORSCHLAG.TXT` wurde die compilierte Hilfedatei `fertig/MOBAHNH.000` („Modelleisenbahn Hilfe“) erzeugt (Berkeley-Systemschrift, Umlaute korrekt). Sie gehört nach `USERDATA\HELP`; F1 bzw. das Fragezeichen öffnet sie. Nur eine Sprachfassung mit demselben Langnamen darf dort liegen. In 1.1.1 unverändert übernommen.
+Aus `hilfe/modelleisenbahn.txt` wurde die compilierte Hilfedatei `fertig/MOBAHNH.000` („Modelleisenbahn Hilfe“) erzeugt (mit `tools/hilfe.py`; Inhaltsverzeichnis mit blauen Pfeilen). Sie gehört nach `USERDATA\HELP`; F1 bzw. das Fragezeichen öffnet sie. Nur eine Sprachfassung mit demselben Langnamen darf dort liegen. In 1.1.1 unverändert übernommen.
